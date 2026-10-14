@@ -72,25 +72,37 @@ export default {
                
             }
 
-            // 1.5. ANTI-ABUSE CHECK (When someone joins a temporary channel)
+
+           // 1.5. ANTI-ABUSE CHECK
             if (newState.channelId && (!oldState.channelId || oldState.channelId !== newState.channelId)) {
                 const tempInfo = await getTemporaryChannelInfo(client, guildId, newState.channelId);
                 
-                // If anti-abuse is enabled for this room and the joiner is NOT the owner
-                if (tempInfo && tempInfo.antiAbuse && member.id !== tempInfo.ownerId) {
+                // Trigger only if antiAbuse is explicitly true and the joiner is NOT the room owner
+                if (tempInfo && tempInfo.antiAbuse === true && member.id !== tempInfo.ownerId) {
                     const channel = newState.channel;
-                    const everyoneOverwrite = channel.permissionOverwrites.cache.get(guildId);
                     
-                    const isLocked = everyoneOverwrite?.deny.has(PermissionFlagsBits.Connect) || everyoneOverwrite?.connect === false;
+                    // Check if the user had explicit Connect permission calculated by Discord
+                    const memberPermissions = channel.permissionsFor(member);
+                    const @everyonePermissions = channel.permissionsFor(guildId);
+                    
+                    // Check if channel is locked for @everyone or user limit is reached
+                    const isLocked = !@everyonePermissions?.has(PermissionFlagsBits.Connect);
                     const isFull = channel.userLimit > 0 && channel.members.size > channel.userLimit;
 
-                    // If they bypassed a lock or a full channel using role power / admin override
                     if (isLocked || isFull) {
                         try {
+                            // Disconnect member
                             await member.voice.disconnect();
-                            await channel.send(`⚠️ **Anti-Abuse Triggered:** ${member} tried to join using role/admin power while the room was **${isLocked ? 'locked' : 'full'}** and was automatically disconnected!`);
+
+                            // Deny future Connect permission for this specific bypasser
+                            await channel.permissionOverwrites.edit(member.id, { Connect: false });
+
+                            // Send notice in voice chat
+                            await channel.send(
+                                `⚠️ **Anti-Abuse Action:** ${member} attempted to join while the room was **${isLocked ? 'locked' : 'full'}** using elevated permissions and was disconnected.`
+                            );
                         } catch (err) {
-                            console.error('Failed to execute anti-abuse disconnect:', err);
+                            console.error('Failed to disconnect bypass user:', err);
                         }
                     }
                 }
