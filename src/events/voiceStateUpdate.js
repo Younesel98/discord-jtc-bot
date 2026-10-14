@@ -51,6 +51,25 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 // Enable anti-abuse by default for new rooms, or leave configurable
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
+                        
+                // welcome message 
+                try {
+                    await tempChannel.send({
+                        content: `👋 Welcome ${member}! You are the owner of this temporary voice channel.\n\n` +
+                                 `**Available Commands:**\n` +
+                                 `• \`.v limit [number]\` - Set user slot limit (0 for unlimited)\n` +
+                                 `• \`.v lock\` - Lock the room (prevent new joins)\n` +
+                                 `• \`.v unlock\` - Unlock the room\n` +
+                                 `• \`.v hide\` - Hide the room from channel list\n` +
+                                 `• \`.v unhide\` - Make the room visible again\n` +
+                                 `• \`.v permit @User\` - Allow a specific user to join\n` +
+                                 `• \`.v kick @User\` - Disconnect a user from the room\n` +
+                                 `• \`.v antiabuse\` - Toggle anti-abuse protection against bypassers`
+                    });
+                } catch (msgError) {
+                    console.error('Failed to send welcome message in temp channel:', msgError);
+                }
+               
             }
 
             // 1.5. ANTI-ABUSE CHECK (When someone joins a temporary channel)
