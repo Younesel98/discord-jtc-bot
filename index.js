@@ -59,7 +59,7 @@ client.once('clientReady', () => {
     }
 });
 
-client.on('clientReady', () => {
+client.once('ready', () => {
     console.log(`Logged in as ${client.user.tag}!`);
 });
 
