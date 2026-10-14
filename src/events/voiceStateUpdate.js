@@ -49,10 +49,9 @@ export default {
                 });
 
                 await member.voice.setChannel(tempChannel);
-                // Enable anti-abuse by default for new rooms, or leave configurable
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
-                        
-                // welcome message 
+
+                // Send welcome message and command list
                 try {
                     await tempChannel.send({
                         content: `👋 Welcome ${member}! You are the owner of this temporary voice channel.\n\n` +
@@ -69,35 +68,24 @@ export default {
                 } catch (msgError) {
                     console.error('Failed to send welcome message in temp channel:', msgError);
                 }
-               
             }
 
-
-           // 1.5. ANTI-ABUSE CHECK
+            // 1.5. ANTI-ABUSE CHECK
             if (newState.channelId && (!oldState.channelId || oldState.channelId !== newState.channelId)) {
                 const tempInfo = await getTemporaryChannelInfo(client, guildId, newState.channelId);
                 
-                // Trigger only if antiAbuse is explicitly true and the joiner is NOT the room owner
-                if (tempInfo && tempInfo.antiAbuse === true && member.id !== tempInfo.ownerId) {
+                if (tempInfo && tempInfo.antiAbuse && member.id !== tempInfo.ownerId) {
                     const channel = newState.channel;
+                    const everyoneRole = newState.guild.roles.everyone;
+                    const everyonePermissions = channel.permissionsFor(everyoneRole);
                     
-                    // Check if the user had explicit Connect permission calculated by Discord
-                    const memberPermissions = channel.permissionsFor(member);
-                    const @everyonePermissions = channel.permissionsFor(guildId);
-                    
-                    // Check if channel is locked for @everyone or user limit is reached
-                    const isLocked = !@everyonePermissions?.has(PermissionFlagsBits.Connect);
+                    const isLocked = !everyonePermissions?.has(PermissionFlagsBits.Connect);
                     const isFull = channel.userLimit > 0 && channel.members.size > channel.userLimit;
 
                     if (isLocked || isFull) {
                         try {
-                            // Disconnect member
                             await member.voice.disconnect();
-
-                            // Deny future Connect permission for this specific bypasser
                             await channel.permissionOverwrites.edit(member.id, { Connect: false });
-
-                            // Send notice in voice chat
                             await channel.send(
                                 `⚠️ **Anti-Abuse Action:** ${member} attempted to join while the room was **${isLocked ? 'locked' : 'full'}** using elevated permissions and was disconnected.`
                             );
