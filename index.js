@@ -82,7 +82,6 @@ client.on('messageCreate', async message => {
                     content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this room.` 
                 });
             }
-            }
             case 'limit': {
                 const limit = parseInt(targetArg, 10);
                 if (isNaN(limit) || limit < 0 || limit > 99) {
