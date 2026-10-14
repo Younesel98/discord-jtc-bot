@@ -19,7 +19,7 @@ const client = new Client({
 
 client.commands = new Collection();
 
-// 1. Event Loader (Restores Join-to-Create functionality)
+// 1. Event Loader
 const eventsPath = path.join(__dirname, 'src/events');
 const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
 
@@ -44,8 +44,8 @@ client.on('messageCreate', async message => {
 
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
-    const subCommand = args[0]?.toLowerCase();   // 'limit', 'lock', etc.
-    const targetArg = args[1];                   // number, user mention, etc.
+    const subCommand = args[0]?.toLowerCase();   // 'limit', 'lock', 'antiabuse', etc.
+    const targetArg = args[1];
 
     if (command === 'v') {
         const member = message.member;
@@ -68,20 +68,6 @@ client.on('messageCreate', async message => {
         const everyoneRole = message.guild.roles.everyone;
 
         switch (subCommand) {
-                case 'antiabuse': {
-                // Read state and invert it
-                const currentState = !!tempInfo.antiAbuse;
-                tempInfo.antiAbuse = !currentState;
-
-                // Save back to client cache/map
-                if (client.temporaryChannels) {
-                    client.temporaryChannels.set(voiceChannel.id, tempInfo);
-                }
-
-                return message.reply({ 
-                    content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this room.` 
-                });
-            }
             case 'limit': {
                 const limit = parseInt(targetArg, 10);
                 if (isNaN(limit) || limit < 0 || limit > 99) {
@@ -132,16 +118,22 @@ client.on('messageCreate', async message => {
                     return message.reply({ content: '❌ You cannot kick yourself.' });
                 }
 
-                // Disconnect user by moving them out or resetting connection temporary
                 await targetUser.voice.disconnect();
-                // Also block them from reconnecting until permitted/unlocked
                 await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
                 return message.reply({ content: `👢 Kicked ${targetUser.user.tag} from your channel.` });
             }
 
+            case 'antiabuse': {
+                tempInfo.antiAbuse = !tempInfo.antiAbuse;
+                return message.reply({ 
+                    content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this room.` 
+                });
+            }
+
             default:
-                return message.reply({ content: '❌ Unknown subcommand. Available commands: `limit`, `lock`, `unlock`, `hide`, `unhide`, `permit`, `kick`.' });
+                return message.reply({ content: '❌ Unknown subcommand. Available commands: `limit`, `lock`, `unlock`, `hide`, `unhide`, `permit`, `kick`, `antiabuse`.' });
         }
+        // End of switch block
     }
 });
 
