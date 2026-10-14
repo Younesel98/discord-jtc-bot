@@ -46,7 +46,7 @@ for (const file of eventFiles) {
 }
 
 // Interaction handler
-client.on('interactionCreate', async interaction => {
+client.once('clientReady', () => {
     if (!interaction.isChatInputCommand()) return;
     const command = client.commands.get(interaction.commandName);
     if (!command) return;
