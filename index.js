@@ -13,13 +13,29 @@ const client = new Client({
         GatewayIntentBits.GuildVoiceStates,
         GatewayIntentBits.GuildMembers,
         GatewayIntentBits.GuildMessages,
-        GatewayIntentBits.MessageContent // Required to read .v limit text
+        GatewayIntentBits.MessageContent
     ]
 });
 
 client.commands = new Collection();
 
-// 1. Text Command Handler (.v limit)
+// 1. Event Loader (Restores Join-to-Create functionality)
+const eventsPath = path.join(__dirname, 'src/events');
+const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
+
+for (const file of eventFiles) {
+    const eventModule = await import(`./src/events/${file}`);
+    const event = eventModule.default;
+    if (event?.name) {
+        if (event.once) {
+            client.once(event.name, (...args) => event.execute(...args, client));
+        } else {
+            client.on(event.name, (...args) => event.execute(...args, client));
+        }
+    }
+}
+
+// 2. Text Command Handler (.v limit)
 client.on('messageCreate', async message => {
     if (message.author.bot || !message.guild) return;
 
@@ -67,7 +83,7 @@ client.on('messageCreate', async message => {
 });
 
 client.once('ready', () => {
-    console.log(`Logged in as ${client.user.tag} and ready for text commands!`);
+    console.log(`Logged in as ${client.user.tag} and fully operational!`);
 });
 
 client.login(process.env.TOKEN);
