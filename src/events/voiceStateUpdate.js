@@ -52,12 +52,14 @@ export default {
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
             }
 
-            // 2. USER LEFT A CHANNEL (Cleanup empty rooms)
+          // 2. USER LEFT A CHANNEL (Cleanup empty rooms)
             if (oldState.channelId && !newState.channelId) {
                 const tempInfo = await getTemporaryChannelInfo(client, guildId, oldState.channelId);
                 if (tempInfo) {
-                    const channel = oldState.channel;
-                    if (channel && channel.members.size === 0) {
+                    // FORCE FETCH: Get the fresh channel from Discord API to avoid stale cache after commands
+                    const channel = await oldState.guild.channels.fetch(oldState.channelId).catch(() => null);
+                    
+                    if (channel && channel.isVoiceBased() && channel.members.size === 0) {
                         await unregisterTemporaryChannel(client, guildId, channel.id);
                         await channel.delete('Empty temporary channel');
                     }
