@@ -16,31 +16,11 @@ const client = new Client({
 
 client.commands = new Collection();
 
-// Command loader
-import { Client, GatewayIntentBits, Collection } from 'discord.js';
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const client = new Client({
-    intents: [
-        GatewayIntentBits.Guilds,
-        GatewayIntentBits.GuildVoiceStates,
-        GatewayIntentBits.GuildMembers
-    ]
-});
-
-client.commands = new Collection();
-
 // 1. Clean Command Loader
 const commandsPath = path.join(__dirname, 'src/commands');
 const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
 
 for (const file of commandFiles) {
-    const filePath = path.join(commandsPath, file);
     const commandModule = await import(`./src/commands/${file}`);
     if (commandModule.default?.data?.name) {
         client.commands.set(commandModule.default.data.name, commandModule.default);
