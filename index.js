@@ -68,6 +68,13 @@ client.on('messageCreate', async message => {
         const everyoneRole = message.guild.roles.everyone;
 
         switch (subCommand) {
+                case 'antiabuse': {
+                // Toggle anti-abuse status (default to true if undefined)
+                tempInfo.antiAbuse = tempInfo.antiAbuse === undefined ? false : !tempInfo.antiAbuse;
+                return message.reply({ 
+                    content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this channel.` 
+                });
+            }
             case 'limit': {
                 const limit = parseInt(targetArg, 10);
                 if (isNaN(limit) || limit < 0 || limit > 99) {
