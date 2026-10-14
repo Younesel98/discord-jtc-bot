@@ -4,9 +4,9 @@ const memoryDb = new Map();
 export async function getJoinToCreateConfig(client, guildId) {
     return memoryDb.get(`guild:${guildId}:jtc_config`) || {
         enabled: true, // Enabled by default for testing
-        triggerChannels: [], // Add your trigger channel IDs here or via setup
-        categoryId: null,
-        channelNameTemplate: "{username}'s Room"
+        triggerChannels: ['1559599810061926460'], // Replace with your actual copied ID
+        categoryId: ['1344260014889504798'],
+        channelNameTemplate: "{username}'s Vc"
     };
 }
 
