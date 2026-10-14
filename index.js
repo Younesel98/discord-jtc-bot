@@ -35,7 +35,7 @@ for (const file of eventFiles) {
     }
 }
 
-// 2. Text Command Handler (.v limit)
+// 2. Text Command Handler (.v commands)
 client.on('messageCreate', async message => {
     if (message.author.bot || !message.guild) return;
 
@@ -44,10 +44,10 @@ client.on('messageCreate', async message => {
 
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
-    const subCommand = args[0]?.toLowerCase();   // 'limit'
-    const value = args[1];                       // number of slots
+    const subCommand = args[0]?.toLowerCase();   // 'limit', 'lock', etc.
+    const targetArg = args[1];                   // number, user mention, etc.
 
-    if (command === 'v' && subCommand === 'limit') {
+    if (command === 'v') {
         const member = message.member;
         const voiceChannel = member.voice.channel;
 
@@ -62,22 +62,71 @@ client.on('messageCreate', async message => {
         }
 
         if (tempInfo.ownerId !== member.id) {
-            return message.reply({ content: '❌ Only the owner of this room can change its limit.' });
+            return message.reply({ content: '❌ Only the owner of this room can manage it.' });
         }
 
-        const limit = parseInt(value, 10);
-        if (isNaN(limit) || limit < 0 || limit > 99) {
-            return message.reply({ content: '❌ Please provide a valid limit between 0 and 99 (Example: `.v limit 5` or `.v limit 0` for unlimited).' });
-        }
+        const everyoneRole = message.guild.roles.everyone;
 
-        try {
-            await voiceChannel.setUserLimit(limit);
-            return message.reply({ 
-                content: `✅ Voice channel limit updated to **${limit === 0 ? 'Unlimited' : limit}** slots.` 
-            });
-        } catch (error) {
-            console.error('Failed to set channel limit:', error);
-            return message.reply({ content: '❌ Failed to update the channel limit.' });
+        switch (subCommand) {
+            case 'limit': {
+                const limit = parseInt(targetArg, 10);
+                if (isNaN(limit) || limit < 0 || limit > 99) {
+                    return message.reply({ content: '❌ Please provide a valid limit between 0 and 99 (Example: `.v limit 5`).' });
+                }
+                await voiceChannel.setUserLimit(limit);
+                return message.reply({ content: `✅ Voice channel limit updated to **${limit === 0 ? 'Unlimited' : limit}** slots.` });
+            }
+
+            case 'lock': {
+                await voiceChannel.permissionOverwrites.edit(everyoneRole, { Connect: false });
+                return message.reply({ content: '🔒 Voice channel has been **locked**.' });
+            }
+
+            case 'unlock': {
+                await voiceChannel.permissionOverwrites.edit(everyoneRole, { Connect: true });
+                return message.reply({ content: '🔓 Voice channel has been **unlocked**.' });
+            }
+
+            case 'hide': {
+                await voiceChannel.permissionOverwrites.edit(everyoneRole, { ViewChannel: false });
+                return message.reply({ content: '👁️‍🗨️ Voice channel has been **hidden**.' });
+            }
+
+            case 'unhide': {
+                await voiceChannel.permissionOverwrites.edit(everyoneRole, { ViewChannel: null });
+                return message.reply({ content: '👁️ Voice channel is now **visible**.' });
+            }
+
+            case 'permit': {
+                const targetUser = message.mentions.members.first();
+                if (!targetUser) {
+                    return message.reply({ content: '❌ Please mention a user to permit (Example: `.v permit @User`).' });
+                }
+                await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: true, ViewChannel: true });
+                return message.reply({ content: `✅ Permitted ${targetUser} to join and view this channel.` });
+            }
+
+            case 'kick': {
+                const targetUser = message.mentions.members.first();
+                if (!targetUser) {
+                    return message.reply({ content: '❌ Please mention a user to kick (Example: `.v kick @User`).' });
+                }
+                if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
+                    return message.reply({ content: '❌ That user is not currently in your voice channel.' });
+                }
+                if (targetUser.id === member.id) {
+                    return message.reply({ content: '❌ You cannot kick yourself.' });
+                }
+
+                // Disconnect user by moving them out or resetting connection temporary
+                await targetUser.voice.disconnect();
+                // Also block them from reconnecting until permitted/unlocked
+                await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
+                return message.reply({ content: `👢 Kicked ${targetUser.user.tag} from your channel.` });
+            }
+
+            default:
+                return message.reply({ content: '❌ Unknown subcommand. Available commands: `limit`, `lock`, `unlock`, `hide`, `unhide`, `permit`, `kick`.' });
         }
     }
 });
