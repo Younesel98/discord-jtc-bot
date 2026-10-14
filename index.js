@@ -69,11 +69,19 @@ client.on('messageCreate', async message => {
 
         switch (subCommand) {
                 case 'antiabuse': {
-                // Toggle anti-abuse status (default to true if undefined)
-                tempInfo.antiAbuse = tempInfo.antiAbuse === undefined ? false : !tempInfo.antiAbuse;
+                // Read state and invert it
+                const currentState = !!tempInfo.antiAbuse;
+                tempInfo.antiAbuse = !currentState;
+
+                // Save back to client cache/map
+                if (client.temporaryChannels) {
+                    client.temporaryChannels.set(voiceChannel.id, tempInfo);
+                }
+
                 return message.reply({ 
-                    content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this channel.` 
+                    content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this room.` 
                 });
+            }
             }
             case 'limit': {
                 const limit = parseInt(targetArg, 10);
