@@ -188,4 +188,107 @@ client.on('messageCreate', async message => {
                     return message.reply({ content: '❌ That user must be in your voice channel.' });
                 }
 
-                tempInfo.ownerId = targetUser.
+                tempInfo.ownerId = targetUser.id;
+                return message.reply({ content: `👑 Ownership has been successfully transferred to ${targetUser}!` });
+            }
+
+            case 'reset': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                await voiceChannel.permissionOverwrites.set([
+                    {
+                        id: tempInfo.ownerId,
+                        allow: ['Connect', 'ManageChannels', 'MuteMembers', 'DeafenMembers', 'MoveMembers']
+                    },
+                    {
+                        id: everyoneRole.id,
+                        allow: ['Connect', 'Speak']
+                    }
+                ]);
+                return message.reply({ content: '🔄 All channel permissions have been **reset** to default.' });
+            }
+
+            case 'name': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                const newName = args.slice(1).join(' ');
+                if (!newName) return message.reply({ content: '❌ Please provide a new name for your channel.' });
+                await voiceChannel.setName(newName);
+                return message.reply({ content: `✏️ Channel name successfully updated to **${newName}**.` });
+            }
+
+            case 'bl': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+
+                if (actionArg === 'add') {
+                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to blacklist.' });
+                    if (targetUser.id === tempInfo.ownerId) return message.reply({ content: '❌ You cannot blacklist the owner.' });
+                    
+                    if (!tempInfo.blacklist.includes(targetUser.id)) tempInfo.blacklist.push(targetUser.id);
+                    
+                    if (targetUser.voice.channel?.id === voiceChannel.id) {
+                        await targetUser.voice.disconnect();
+                    }
+                    await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
+                    return message.reply({ content: `🚫 Blacklisted ${targetUser.user.tag} from your channel.` });
+                } 
+                else if (actionArg === 'remove') {
+                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to remove.' });
+                    
+                    tempInfo.blacklist = tempInfo.blacklist.filter(id => id !== targetUser.id);
+                    await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: null });
+                    return message.reply({ content: `✅ Removed ${targetUser.user.tag} from the blacklist.` });
+                } 
+                else if (actionArg === 'clear') {
+                    tempInfo.blacklist = [];
+                    return message.reply({ content: '🧹 Blacklist has been cleared.' });
+                }
+                else {
+                    return message.reply({ content: '❌ Usage: `.v bl add @User/ID`, `.v bl remove @User/ID`, or `.v bl clear`.' });
+                }
+            }
+
+            case 'cowner': {
+                if (tempInfo.ownerId !== member.id) {
+                    return message.reply({ content: '❌ Only the primary room owner can manage co-owners.' });
+                }
+
+                if (actionArg === 'add') {
+                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to add as co-owner.' });
+                    
+                    if (!tempInfo.coOwners.includes(targetUser.id)) tempInfo.coOwners.push(targetUser.id);
+                    return message.reply({ content: `⭐ Added ${targetUser} as a co-owner.` });
+                }
+                else if (actionArg === 'remove') {
+                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to remove.' });
+                    
+                    tempInfo.coOwners = tempInfo.coOwners.filter(id => id !== targetUser.id);
+                    return message.reply({ content: `🗑️ Removed ${targetUser} from co-owners.` });
+                }
+                else if (actionArg === 'list') {
+                    if (tempInfo.coOwners.length === 0) return message.reply({ content: 'ℹ️ There are no co-owners assigned to this room.' });
+                    const listTags = tempInfo.coOwners.map(id => `<@${id}>`).join(', ');
+                    return message.reply({ content: `⭐ **Co-owners:** ${listTags}` });
+                }
+                else if (actionArg === 'clear') {
+                    tempInfo.coOwners = [];
+                    return message.reply({ content: '🧹 Co-owners list has been cleared.' });
+                }
+                else {
+                    return message.reply({ content: '❌ Usage: `.v cowner add @User/ID`, `.v cowner remove @User/ID`, `.v cowner list`, or `.v cowner clear`.' });
+                }
+            }
+
+            default:
+                return message.reply({ content: '❌ Unknown subcommand. Check your welcome message for a list of valid commands.' });
+        }
+    }
+});
+
+client.once('ready', () => {
+    console.log(`Logged in as ${client.user.tag} and fully operational!`);
+});
+
+client.login(process.env.TOKEN);
