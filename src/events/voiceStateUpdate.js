@@ -52,38 +52,62 @@ export default {
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
                 // Send sleek welcome embed
+               // Send sleek, modern welcome embed
                 try {
                     const welcomeEmbed = new EmbedBuilder()
-                        .setColor('#2F3136')
-                        .setTitle('🎙️ Channel Management Dashboard')
-                        .setDescription(`Welcome ${member}! You are the **owner** of this temporary voice channel. Use the prefix \`.v\` to control your room settings below.`)
+                        .setColor('#5865F2') // Discord Blurple color
+                        .setAuthor({ 
+                            name: 'Voice Channel Controls', 
+                            iconURL: member.user.displayAvatarURL({ dynamic: true }) 
+                        })
+                        .setTitle('✨ Temporary Room Created')
+                        .setDescription(
+                            `Welcome <@${member.id}>! You are the **owner** of this voice channel.\n` +
+                            `Use the prefix \`.v\` to control and manage your room.`
+                        )
                         .addFields(
-                            { 
-                                name: '🔒 **Access Control**', 
-                                value: '` .v lock ` • Lock room\n` .v unlock ` • Unlock room\n` .v hide ` • Hide room\n` .v unhide ` • Show room\n` .v limit <#>` • Set user limit (0 = ∞)', 
-                                inline: true 
+                            {
+                                name: '🔒 **Access Control**',
+                                value: 
+                                    '` .v lock ` ➔ Lock the voice channel\n' +
+                                    '` .v unlock ` ➔ Unlock the voice channel\n' +
+                                    '` .v hide ` ➔ Hide channel from list\n' +
+                                    '` .v unhide ` ➔ Make channel visible\n' +
+                                    '` .v limit <#>` ➔ Set member slot limit',
+                                inline: false
                             },
-                            { 
-                                name: '👥 **User Operations**', 
-                                value: '` .v permit @user ` • Allow user\n` .v permitall ` • Allow all members in VC\n` .v kick @user ` • Disconnect user\n` .v bl add/remove ` • Blacklist user', 
-                                inline: true 
+                            {
+                                name: '👥 **User Management**',
+                                value: 
+                                    '` .v permit @user ` ➔ Grant join access\n' +
+                                    '` .v permitall ` ➔ Permit all current members\n' +
+                                    '` .v kick @user ` ➔ Kick user out of channel\n' +
+                                    '` .v bl add/remove/clear ` ➔ Manage room blacklist',
+                                inline: false
                             },
-                            { 
-                                name: '👑 **Ownership & Info**', 
-                                value: '` .v claim ` • Claim empty owner room\n` .v transfer @user ` • Transfer ownership\n` .v owner ` • Show current owner\n` .v name <name> ` • Rename channel', 
-                                inline: false 
+                            {
+                                name: '👑 **Ownership & Administration**',
+                                value: 
+                                    '` .v claim ` ➔ Claim room if owner leaves\n' +
+                                    '` .v transfer @user ` ➔ Transfer room ownership\n' +
+                                    '` .v cowner add/remove ` ➔ Manage co-owners\n' +
+                                    '` .v owner ` ➔ Display current owner',
+                                inline: false
                             },
-                            { 
-                                name: '⚙️ **Advanced & Management**', 
-                                value: '` .v cowner add/remove ` • Manage co-owners\n` .v antiabuse ` • Toggle bypass protection\n` .v reset ` • Reset channel permissions to default', 
-                                inline: false 
+                            {
+                                name: '⚙️ **Settings & Security**',
+                                value: 
+                                    '` .v name <text>` ➔ Rename your channel\n' +
+                                    '` .v antiabuse ` ➔ Toggle bypass disconnect protection\n' +
+                                    '` .v reset ` ➔ Reset channel permissions to default',
+                                inline: false
                             }
                         )
-                        .setFooter({ text: 'Settings like Blacklist and Co-Owners persist across your new channels!' })
+                        .setFooter({ text: '💡 Blacklist & Co-Owners persist automatically across your new rooms!' })
                         .setTimestamp();
 
                     await tempChannel.send({
-                        content: `👋 Hey ${member}, your private voice channel is ready!`,
+                        content: `👋 Hey <@${member.id}>, your room is ready!`,
                         embeds: [welcomeEmbed]
                     });
                 } catch (msgError) {
