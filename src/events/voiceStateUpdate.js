@@ -1,4 +1,3 @@
-
 import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
 import { 
     getJoinToCreateConfig, 
@@ -52,7 +51,7 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
-               // Send welcome embed in the new channel's chat
+                // Send sleek welcome embed
                 try {
                     const welcomeEmbed = new EmbedBuilder()
                         .setColor('#2F3136')
@@ -90,6 +89,7 @@ export default {
                 } catch (msgError) {
                     console.error('Failed to send welcome message in temp channel:', msgError);
                 }
+            }
 
             // 1.5. ANTI-ABUSE CHECK
             if (newState.channelId && (!oldState.channelId || oldState.channelId !== newState.channelId)) {
