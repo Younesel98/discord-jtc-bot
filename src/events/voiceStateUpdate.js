@@ -51,11 +51,10 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
-                // Send sleek welcome embed
-               // Send sleek, modern welcome embed
+                // Send sleek, modern welcome embed
                 try {
                     const welcomeEmbed = new EmbedBuilder()
-                        .setColor('#5865F2') // Discord Blurple color
+                        .setColor('#5865F2')
                         .setAuthor({ 
                             name: 'Voice Channel Controls', 
                             iconURL: member.user.displayAvatarURL({ dynamic: true }) 
@@ -98,6 +97,8 @@ export default {
                                 name: '⚙️ **Settings & Security**',
                                 value: 
                                     '` .v name <text>` ➔ Rename your channel\n' +
+                                    '` .v status <text>` ➔ Set voice channel status\n' +
+                                    '` .v info / stats ` ➔ View channel details & stats\n' +
                                     '` .v antiabuse ` ➔ Toggle bypass disconnect protection\n' +
                                     '` .v reset ` ➔ Reset channel permissions to default',
                                 inline: false
