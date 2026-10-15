@@ -12,13 +12,35 @@ export async function getJoinToCreateConfig(client, guildId) {
 
 export async function registerTemporaryChannel(client, guildId, channelId, ownerId, triggerChannelId) {
     const data = memoryDb.get(`guild:${guildId}:jtc_rooms`) || {};
+    const userSettings = memoryDb.get(`guild:${guildId}:user_settings:${ownerId}`) || {
+        blacklist: [],
+        coOwners: []
+    };
+
     data[channelId] = {
         ownerId,
         triggerChannelId,
         antiAbuse: false,
+        blacklist: userSettings.blacklist,
+        coOwners: userSettings.coOwners,
         createdAt: Date.now()
     };
     memoryDb.set(`guild:${guildId}:jtc_rooms`, data);
+    return true;
+}
+
+export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, settings) {
+    const data = memoryDb.get(`guild:${guildId}:jtc_rooms`) || {};
+    if (data[channelId]) {
+        data[channelId] = { ...data[channelId], ...settings };
+        memoryDb.set(`guild:${guildId}:jtc_rooms`, data);
+    }
+    // Also save globally per user so it persists across new room creations
+    const userKey = `guild:${guildId}:user_settings:${ownerId}`;
+    const userSettings = memoryDb.get(userKey) || { blacklist: [], coOwners: [] };
+    if (settings.blacklist) userSettings.blacklist = settings.blacklist;
+    if (settings.coOwners) userSettings.coOwners = settings.coOwners;
+    memoryDb.set(userKey, userSettings);
     return true;
 }
 
