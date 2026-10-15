@@ -52,29 +52,44 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
-                // Send welcome message and command list
+               // Send welcome embed in the new channel's chat
                 try {
+                    const welcomeEmbed = new EmbedBuilder()
+                        .setColor('#2F3136')
+                        .setTitle('🎙️ Channel Management Dashboard')
+                        .setDescription(`Welcome ${member}! You are the **owner** of this temporary voice channel. Use the prefix \`.v\` to control your room settings below.`)
+                        .addFields(
+                            { 
+                                name: '🔒 **Access Control**', 
+                                value: '` .v lock ` • Lock room\n` .v unlock ` • Unlock room\n` .v hide ` • Hide room\n` .v unhide ` • Show room\n` .v limit <#>` • Set user limit (0 = ∞)', 
+                                inline: true 
+                            },
+                            { 
+                                name: '👥 **User Operations**', 
+                                value: '` .v permit @user ` • Allow user\n` .v permitall ` • Allow all members in VC\n` .v kick @user ` • Disconnect user\n` .v bl add/remove ` • Blacklist user', 
+                                inline: true 
+                            },
+                            { 
+                                name: '👑 **Ownership & Info**', 
+                                value: '` .v claim ` • Claim empty owner room\n` .v transfer @user ` • Transfer ownership\n` .v owner ` • Show current owner\n` .v name <name> ` • Rename channel', 
+                                inline: false 
+                            },
+                            { 
+                                name: '⚙️ **Advanced & Management**', 
+                                value: '` .v cowner add/remove ` • Manage co-owners\n` .v antiabuse ` • Toggle bypass protection\n` .v reset ` • Reset channel permissions to default', 
+                                inline: false 
+                            }
+                        )
+                        .setFooter({ text: 'Settings like Blacklist and Co-Owners persist across your new channels!' })
+                        .setTimestamp();
+
                     await tempChannel.send({
-                        content: `👋 Welcome ${member}! You are the owner of this temporary voice channel.\n\n` +
-                                 `**Management Commands:**\n` +
-                                 `• \`.v limit [number]\` - Set room limit (0 for unlimited)\n` +
-                                 `• \`.v lock\` / \`.v unlock\` - Lock or unlock the room\n` +
-                                 `• \`.v hide\` / \`.v unhide\` - Hide or unhide the room\n` +
-                                 `• \`.v name [new name]\` - Change room name\n` +
-                                 `• \`.v permit @User\` / \`.v permitall\` - Give join access\n` +
-                                 `• \`.v kick @User\` - Disconnect a member\n` +
-                                 `• \`.v claim\` - Claim room if old owner left\n` +
-                                 `• \`.v transfer @User\` - Transfer ownership\n` +
-                                 `• \`.v owner\` - View current owner\n` +
-                                 `• \`.v reset\` - Reset channel permissions\n` +
-                                 `• \`.v bl [add/remove/clear] @User\` - Manage blacklist\n` +
-                                 `• \`.v cowner [add/remove/list/clear] @User\` - Manage co-owners\n` +
-                                 `• \`.v antiabuse\` - Toggle anti-abuse protection`
+                        content: `👋 Hey ${member}, your private voice channel is ready!`,
+                        embeds: [welcomeEmbed]
                     });
                 } catch (msgError) {
                     console.error('Failed to send welcome message in temp channel:', msgError);
                 }
-            }
 
             // 1.5. ANTI-ABUSE CHECK
             if (newState.channelId && (!oldState.channelId || oldState.channelId !== newState.channelId)) {
