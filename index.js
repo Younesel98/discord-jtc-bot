@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Collection } from 'discord.js';
+import { Client, GatewayIntentBits, Collection, EmbedBuilder } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -51,8 +51,8 @@ client.on('messageCreate', async message => {
 
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
-    const subCommand = args[0]?.toLowerCase();   // 'limit', 'cowner', etc.
-    const actionArg = args[1]?.toLowerCase();    // 'add', 'remove', etc. or limit number
+    const subCommand = args[0]?.toLowerCase();   // 'limit', 'status', 'info', etc.
+    const actionArg = args[1]?.toLowerCase();    // 'add', 'remove', or slot number
     const targetArg = args[2];                   // user mention/ID or value
 
     if (command === 'v') {
@@ -89,6 +89,61 @@ client.on('messageCreate', async message => {
                 }
                 await voiceChannel.setUserLimit(limit);
                 return message.reply({ content: `✅ Voice channel limit updated to **${limit === 0 ? 'Unlimited' : limit}** slots.` });
+            }
+
+            case 'status': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                const newStatus = args.slice(1).join(' ');
+                
+                if (!newStatus) {
+                    return message.reply({ content: '❌ Please provide a status text (Example: `.v status Chilling & Gaming`).' });
+                }
+
+                try {
+                    // Set Voice Channel Status using Discord API endpoint
+                    await client.rest.put(
+                        `/channels/${voiceChannel.id}/voice-status`,
+                        { body: { status: newStatus } }
+                    );
+                    return message.reply({ content: `💬 Voice channel status updated to: **${newStatus}**` });
+                } catch (err) {
+                    console.error('Failed to set channel status:', err);
+                    return message.reply({ content: '❌ Failed to update channel status. Make sure the bot has permission.' });
+                }
+            }
+
+            case 'info':
+            case 'stats': {
+                const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
+                const everyonePermissions = voiceChannel.permissionsFor(everyoneRole);
+                const isLocked = !everyonePermissions?.has('Connect');
+                const isHidden = !everyonePermissions?.has('ViewChannel');
+
+                const coOwnersList = tempInfo.coOwners.length > 0 
+                    ? tempInfo.coOwners.map(id => `<@${id}>`).join(', ') 
+                    : 'None';
+
+                const currentMembers = voiceChannel.members.size;
+                const userLimit = voiceChannel.userLimit === 0 ? 'Unlimited' : voiceChannel.userLimit;
+
+                const infoEmbed = new EmbedBuilder()
+                    .setColor('#5865F2')
+                    .setAuthor({ name: `${voiceChannel.name} Statistics`, iconURL: message.guild.iconURL({ dynamic: true }) })
+                    .setTitle('📊 Voice Channel Information')
+                    .addFields(
+                        { name: '👑 **Owner**', value: `<@${tempInfo.ownerId}>`, inline: true },
+                        { name: '⭐ **Co-Owners**', value: coOwnersList, inline: true },
+                        { name: '👥 **Capacity**', value: `${currentMembers} / ${userLimit}`, inline: true },
+                        { name: '🔒 **Locked**', value: isLocked ? 'Yes 🔒' : 'No 🔓', inline: true },
+                        { name: '👁️ **Hidden**', value: isHidden ? 'Yes 👁️‍🗨️' : 'No 👁️', inline: true },
+                        { name: '🛡️ **Anti-Abuse**', value: tempInfo.antiAbuse ? 'Enabled 🛡️' : 'Disabled ❌', inline: true },
+                        { name: '🚫 **Blacklisted Users**', value: `${tempInfo.blacklist.length} user(s)`, inline: true },
+                        { name: '⏰ **Created At**', value: `<t:${Math.floor(tempInfo.createdAt / 1000)}:R>`, inline: true }
+                    )
+                    .setFooter({ text: `Channel ID: ${voiceChannel.id}` })
+                    .setTimestamp();
+
+                return message.reply({ embeds: [infoEmbed] });
             }
 
             case 'lock': {
@@ -158,7 +213,7 @@ client.on('messageCreate', async message => {
 
             case 'owner': {
                 const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
-                return message.reply({ content: `👑 The current owner of this room is **${ownerMember ? ownerMember.user.tag : 'Unknown'}**.` });
+                return message.reply({ content: `👑 The current owner of this room is **${ownerMember ? `<@${ownerMember.id}>` : 'Unknown'}**.` });
             }
 
             case 'claim': {
@@ -174,7 +229,7 @@ client.on('messageCreate', async message => {
                     DeafenMembers: true,
                     MoveMembers: true
                 });
-                return message.reply({ content: `👑 ${member}, you have successfully **claimed** ownership of this voice channel!` });
+                return message.reply({ content: `👑 <@${member.id}>, you have successfully **claimed** ownership of this voice channel!` });
             }
 
             case 'transfer': {
@@ -189,7 +244,7 @@ client.on('messageCreate', async message => {
                 }
 
                 tempInfo.ownerId = targetUser.id;
-                return message.reply({ content: `👑 Ownership has been successfully transferred to ${targetUser}!` });
+                return message.reply({ content: `👑 Ownership has been successfully transferred to <@${targetUser.id}>!` });
             }
 
             case 'reset': {
@@ -264,7 +319,7 @@ client.on('messageCreate', async message => {
                     if (!tempInfo.coOwners.includes(targetUser.id)) tempInfo.coOwners.push(targetUser.id);
                     await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
                     
-                    return message.reply({ content: `⭐ Added ${targetUser} as a co-owner.` });
+                    return message.reply({ content: `⭐ Added <@${targetUser.id}> as a co-owner.` });
                 }
                 else if (actionArg === 'remove') {
                     const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
@@ -273,7 +328,7 @@ client.on('messageCreate', async message => {
                     tempInfo.coOwners = tempInfo.coOwners.filter(id => id !== targetUser.id);
                     await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
                     
-                    return message.reply({ content: `🗑️ Removed ${targetUser} from co-owners.` });
+                    return message.reply({ content: `🗑️ Removed <@${targetUser.id}> from co-owners.` });
                 }
                 else if (actionArg === 'list') {
                     if (tempInfo.coOwners.length === 0) return message.reply({ content: 'ℹ️ There are no co-owners assigned to this room.' });
