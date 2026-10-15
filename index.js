@@ -2,7 +2,7 @@ import { Client, GatewayIntentBits, Collection } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getTemporaryChannelInfo } from './src/utils/database.js';
+import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from './src/utils/database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -289,7 +289,11 @@ client.on('messageCreate', async message => {
                     return message.reply({ content: '❌ Usage: `.v cowner add @User/ID`, `.v cowner remove @User/ID`, `.v cowner list`, or `.v cowner clear`.' });
                 }
             }
-                
+
+            default:
+                return message.reply({ content: '❌ Unknown subcommand. Check your welcome message for a list of valid commands.' });
+        }
+    }
 });
 
 client.once('ready', () => {
