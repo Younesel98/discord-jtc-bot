@@ -44,8 +44,9 @@ client.on('messageCreate', async message => {
 
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
-    const subCommand = args[0]?.toLowerCase();   // 'limit', 'lock', 'antiabuse', etc.
-    const targetArg = args[1];
+    const subCommand = args[0]?.toLowerCase();   // 'limit', 'claim', etc.
+    const actionArg = args[1]?.toLowerCase();    // e.g., 'add' for bl/cowner
+    const targetArg = args[2];                   // user / value
 
     if (command === 'v') {
         const member = message.member;
@@ -61,62 +62,78 @@ client.on('messageCreate', async message => {
             return message.reply({ content: '❌ This is not a registered temporary voice channel.' });
         }
 
-        if (tempInfo.ownerId !== member.id) {
-            return message.reply({ content: '❌ Only the owner of this room can manage it.' });
-        }
+        // Initialize lists/arrays if not present
+        tempInfo.blacklist = tempInfo.blacklist || [];
+        tempInfo.coOwners = tempInfo.coOwners || [];
+
+        // Helper to check if user is owner or co-owner
+        const isOwnerOrCoOwner = (userId) => {
+            return tempInfo.ownerId === userId || tempInfo.coOwners.includes(userId);
+        };
 
         const everyoneRole = message.guild.roles.everyone;
 
         switch (subCommand) {
             case 'limit': {
-                const limit = parseInt(targetArg, 10);
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                const limit = parseInt(actionArg, 10);
                 if (isNaN(limit) || limit < 0 || limit > 99) {
-                    return message.reply({ content: '❌ Please provide a valid limit between 0 and 99 (Example: `.v limit 5`).' });
+                    return message.reply({ content: '❌ Please provide a valid limit between 0 and 99.' });
                 }
                 await voiceChannel.setUserLimit(limit);
                 return message.reply({ content: `✅ Voice channel limit updated to **${limit === 0 ? 'Unlimited' : limit}** slots.` });
             }
 
             case 'lock': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 await voiceChannel.permissionOverwrites.edit(everyoneRole, { Connect: false });
                 return message.reply({ content: '🔒 Voice channel has been **locked**.' });
             }
 
             case 'unlock': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 await voiceChannel.permissionOverwrites.edit(everyoneRole, { Connect: true });
                 return message.reply({ content: '🔓 Voice channel has been **unlocked**.' });
             }
 
             case 'hide': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 await voiceChannel.permissionOverwrites.edit(everyoneRole, { ViewChannel: false });
                 return message.reply({ content: '👁️‍🗨️ Voice channel has been **hidden**.' });
             }
 
             case 'unhide': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 await voiceChannel.permissionOverwrites.edit(everyoneRole, { ViewChannel: null });
                 return message.reply({ content: '👁️ Voice channel is now **visible**.' });
             }
 
             case 'permit': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 const targetUser = message.mentions.members.first();
-                if (!targetUser) {
-                    return message.reply({ content: '❌ Please mention a user to permit (Example: `.v permit @User`).' });
-                }
+                if (!targetUser) return message.reply({ content: '❌ Please mention a user to permit.' });
                 await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: true, ViewChannel: true });
                 return message.reply({ content: `✅ Permitted ${targetUser} to join and view this channel.` });
             }
 
-            case 'kick': {
-                const targetUser = message.mentions.members.first();
-                if (!targetUser) {
-                    return message.reply({ content: '❌ Please mention a user to kick (Example: `.v kick @User`).' });
+            case 'permitall': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                for (const [, mem] of voiceChannel.members) {
+                    if (!mem.user.bot) {
+                        await voiceChannel.permissionOverwrites.edit(mem.id, { Connect: true, ViewChannel: true });
+                    }
                 }
+                return message.reply({ content: '✅ Permitted all current members in your voice channel.' });
+            }
+
+            case 'kick': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                const targetUser = message.mentions.members.first();
+                if (!targetUser) return message.reply({ content: '❌ Please mention a user to kick.' });
                 if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
                     return message.reply({ content: '❌ That user is not currently in your voice channel.' });
                 }
-                if (targetUser.id === member.id) {
-                    return message.reply({ content: '❌ You cannot kick yourself.' });
-                }
+                if (targetUser.id === member.id) return message.reply({ content: '❌ You cannot kick yourself.' });
 
                 await targetUser.voice.disconnect();
                 await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
@@ -124,16 +141,134 @@ client.on('messageCreate', async message => {
             }
 
             case 'antiabuse': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 tempInfo.antiAbuse = !tempInfo.antiAbuse;
-                return message.reply({ 
-                    content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}** for this room.` 
+                return message.reply({ content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}**.` });
+            }
+
+            case 'owner': {
+                const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
+                return message.reply({ content: `👑 The current owner of this room is **${ownerMember ? ownerMember.user.tag : 'Unknown'}**.` });
+            }
+
+            case 'claim': {
+                // Check if current owner is still in the voice channel
+                const currentOwnerInVc = voiceChannel.members.has(tempInfo.ownerId);
+                if (currentOwnerInVc) {
+                    return message.reply({ content: '❌ You cannot claim this room because the current owner is still inside!' });
+                }
+                tempInfo.ownerId = member.id;
+                // Grant owner permissions
+                await voiceChannel.permissionOverwrites.edit(member.id, {
+                    Connect: true,
+                    ManageChannels: true,
+                    MuteMembers: true,
+                    DeafenMembers: true,
+                    MoveMembers: true
                 });
+                return message.reply({ content: `👑 ${member}, you have successfully **claimed** ownership of this voice channel!` });
+            }
+
+            case 'transfer': {
+                if (tempInfo.ownerId !== member.id) {
+                    return message.reply({ content: '❌ Only the primary room owner can transfer ownership.' });
+                }
+                const targetUser = message.mentions.members.first();
+                if (!targetUser) return message.reply({ content: '❌ Please mention the user you want to transfer ownership to.' });
+                if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
+                    return message.reply({ content: '❌ That user must be in your voice channel.' });
+                }
+
+                tempInfo.ownerId = targetUser.id;
+                return message.reply({ content: `👑 Ownership has been successfully transferred to ${targetUser}!` });
+            }
+
+            case 'reset': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                await voiceChannel.permissionOverwrites.set([
+                    {
+                        id: tempInfo.ownerId,
+                        allow: ['Connect', 'ManageChannels', 'MuteMembers', 'DeafenMembers', 'MoveMembers']
+                    },
+                    {
+                        id: everyoneRole.id,
+                        allow: ['Connect', 'Speak']
+                    }
+                ]);
+                return message.reply({ content: '🔄 All channel permissions have been **reset** to default.' });
+            }
+
+            case 'name': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                const newName = args.slice(1).join(' ');
+                if (!newName) return message.reply({ content: '❌ Please provide a new name for your channel (Example: `.v name Gaming Lounge`).' });
+                await voiceChannel.setName(newName);
+                return message.reply({ content: `✏️ Channel name successfully updated to **${newName}**.` });
+            }
+
+            case 'bl': {
+                if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
+                const targetUser = message.mentions.members.first();
+
+                if (actionArg === 'add') {
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user to blacklist.' });
+                    if (targetUser.id === tempInfo.ownerId) return message.reply({ content: '❌ You cannot blacklist the owner.' });
+                    if (!tempInfo.blacklist.includes(targetUser.id)) tempInfo.blacklist.push(targetUser.id);
+                    
+                    if (targetUser.voice.channel?.id === voiceChannel.id) {
+                        await targetUser.voice.disconnect();
+                    }
+                    await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
+                    return message.reply({ content: `🚫 Blacklisted ${targetUser.user.tag} from your channel.` });
+                } 
+                else if (actionArg === 'remove') {
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user to remove from blacklist.' });
+                    tempInfo.blacklist = tempInfo.blacklist.filter(id => id !== targetUser.id);
+                    await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: null });
+                    return message.reply({ content: `✅ Removed ${targetUser.user.tag} from the blacklist.` });
+                } 
+                else if (actionArg === 'clear') {
+                    tempInfo.blacklist = [];
+                    return message.reply({ content: '🧹 Blacklist has been cleared.' });
+                }
+                else {
+                    return message.reply({ content: '❌ Usage: `.v bl add @User`, `.v bl remove @User`, or `.v bl clear`.' });
+                }
+            }
+
+            case 'cowner': {
+                if (tempInfo.ownerId !== member.id) {
+                    return message.reply({ content: '❌ Only the primary room owner can manage co-owners.' });
+                }
+                const targetUser = message.mentions.members.first();
+
+                if (actionArg === 'add') {
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user to add as co-owner.' });
+                    if (!tempInfo.coOwners.includes(targetUser.id)) tempInfo.coOwners.push(targetUser.id);
+                    return message.reply({ content: `⭐ Added ${targetUser} as a co-owner.` });
+                }
+                else if (actionArg === 'remove') {
+                    if (!targetUser) return message.reply({ content: '❌ Please mention a user to remove.' });
+                    tempInfo.coOwners = tempInfo.coOwners.filter(id => id !== targetUser.id);
+                    return message.reply({ content: `🗑️ Removed ${targetUser} from co-owners.` });
+                }
+                else if (actionArg === 'list') {
+                    if (tempInfo.coOwners.length === 0) return message.reply({ content: 'ℹ️ There are no co-owners assigned to this room.' });
+                    const listTags = tempInfo.coOwners.map(id => `<@${id}>`).join(', ');
+                    return message.reply({ content: `⭐ **Co-owners:** ${listTags}` });
+                }
+                else if (actionArg === 'clear') {
+                    tempInfo.coOwners = [];
+                    return message.reply({ content: '🧹 Co-owners list has been cleared.' });
+                }
+                else {
+                    return message.reply({ content: '❌ Usage: `.v cowner add @User`, `.v cowner remove @User`, `.v cowner list`, or `.v cowner clear`.' });
+                }
             }
 
             default:
-                return message.reply({ content: '❌ Unknown subcommand. Available commands: `limit`, `lock`, `unlock`, `hide`, `unhide`, `permit`, `kick`, `antiabuse`.' });
+                return message.reply({ content: '❌ Unknown subcommand. Check your welcome message for a list of valid commands.' });
         }
-        // End of switch block
     }
 });
 
