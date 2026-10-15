@@ -1,4 +1,5 @@
-import { ChannelType, PermissionFlagsBits } from 'discord.js';
+
+import { ChannelType, PermissionFlagsBits, EmbedBuilder } from 'discord.js';
 import { 
     getJoinToCreateConfig, 
     registerTemporaryChannel, 
