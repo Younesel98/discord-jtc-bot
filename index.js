@@ -224,6 +224,7 @@ client.on('messageCreate', async message => {
                     if (targetUser.id === tempInfo.ownerId) return message.reply({ content: '❌ You cannot blacklist the owner.' });
                     
                     if (!tempInfo.blacklist.includes(targetUser.id)) tempInfo.blacklist.push(targetUser.id);
+                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { blacklist: tempInfo.blacklist });
                     
                     if (targetUser.voice.channel?.id === voiceChannel.id) {
                         await targetUser.voice.disconnect();
@@ -236,11 +237,14 @@ client.on('messageCreate', async message => {
                     if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to remove.' });
                     
                     tempInfo.blacklist = tempInfo.blacklist.filter(id => id !== targetUser.id);
+                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { blacklist: tempInfo.blacklist });
+                    
                     await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: null });
                     return message.reply({ content: `✅ Removed ${targetUser.user.tag} from the blacklist.` });
                 } 
                 else if (actionArg === 'clear') {
                     tempInfo.blacklist = [];
+                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { blacklist: tempInfo.blacklist });
                     return message.reply({ content: '🧹 Blacklist has been cleared.' });
                 }
                 else {
@@ -258,6 +262,8 @@ client.on('messageCreate', async message => {
                     if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to add as co-owner.' });
                     
                     if (!tempInfo.coOwners.includes(targetUser.id)) tempInfo.coOwners.push(targetUser.id);
+                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
+                    
                     return message.reply({ content: `⭐ Added ${targetUser} as a co-owner.` });
                 }
                 else if (actionArg === 'remove') {
@@ -265,6 +271,8 @@ client.on('messageCreate', async message => {
                     if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to remove.' });
                     
                     tempInfo.coOwners = tempInfo.coOwners.filter(id => id !== targetUser.id);
+                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
+                    
                     return message.reply({ content: `🗑️ Removed ${targetUser} from co-owners.` });
                 }
                 else if (actionArg === 'list') {
@@ -274,17 +282,14 @@ client.on('messageCreate', async message => {
                 }
                 else if (actionArg === 'clear') {
                     tempInfo.coOwners = [];
+                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
                     return message.reply({ content: '🧹 Co-owners list has been cleared.' });
                 }
                 else {
                     return message.reply({ content: '❌ Usage: `.v cowner add @User/ID`, `.v cowner remove @User/ID`, `.v cowner list`, or `.v cowner clear`.' });
                 }
             }
-
-            default:
-                return message.reply({ content: '❌ Unknown subcommand. Check your welcome message for a list of valid commands.' });
-        }
-    }
+                
 });
 
 client.once('ready', () => {
