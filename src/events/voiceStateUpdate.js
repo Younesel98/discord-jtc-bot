@@ -51,7 +51,7 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
-               // Send updated welcome message and command list
+                // Send welcome message and command list
                 try {
                     await tempChannel.send({
                         content: `👋 Welcome ${member}! You are the owner of this temporary voice channel.\n\n` +
@@ -71,11 +71,6 @@ export default {
                                  `• \`.v antiabuse\` - Toggle anti-abuse protection`
                     });
                 } catch (msgError) {
-                    console.error('Failed to send welcome message in temp channel:', msgError);
-                }
-                
-                
-                catch (msgError) {
                     console.error('Failed to send welcome message in temp channel:', msgError);
                 }
             }
