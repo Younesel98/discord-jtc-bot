@@ -51,21 +51,31 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
-                // Send welcome message and command list
+               // Send updated welcome message and command list
                 try {
                     await tempChannel.send({
                         content: `👋 Welcome ${member}! You are the owner of this temporary voice channel.\n\n` +
-                                 `**Available Commands:**\n` +
-                                 `• \`.v limit [number]\` - Set user slot limit (0 for unlimited)\n` +
-                                 `• \`.v lock\` - Lock the room (prevent new joins)\n` +
-                                 `• \`.v unlock\` - Unlock the room\n` +
-                                 `• \`.v hide\` - Hide the room from channel list\n` +
-                                 `• \`.v unhide\` - Make the room visible again\n` +
-                                 `• \`.v permit @User\` - Allow a specific user to join\n` +
-                                 `• \`.v kick @User\` - Disconnect a user from the room\n` +
-                                 `• \`.v antiabuse\` - Toggle anti-abuse protection against bypassers`
+                                 `**Management Commands:**\n` +
+                                 `• \`.v limit [number]\` - Set room limit (0 for unlimited)\n` +
+                                 `• \`.v lock\` / \`.v unlock\` - Lock or unlock the room\n` +
+                                 `• \`.v hide\` / \`.v unhide\` - Hide or unhide the room\n` +
+                                 `• \`.v name [new name]\` - Change room name\n` +
+                                 `• \`.v permit @User\` / \`.v permitall\` - Give join access\n` +
+                                 `• \`.v kick @User\` - Disconnect a member\n` +
+                                 `• \`.v claim\` - Claim room if old owner left\n` +
+                                 `• \`.v transfer @User\` - Transfer ownership\n` +
+                                 `• \`.v owner\` - View current owner\n` +
+                                 `• \`.v reset\` - Reset channel permissions\n` +
+                                 `• \`.v bl [add/remove/clear] @User\` - Manage blacklist\n` +
+                                 `• \`.v cowner [add/remove/list/clear] @User\` - Manage co-owners\n` +
+                                 `• \`.v antiabuse\` - Toggle anti-abuse protection`
                     });
                 } catch (msgError) {
+                    console.error('Failed to send welcome message in temp channel:', msgError);
+                }
+                
+                
+                catch (msgError) {
                     console.error('Failed to send welcome message in temp channel:', msgError);
                 }
             }
