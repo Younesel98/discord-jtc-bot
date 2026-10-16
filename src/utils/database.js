@@ -16,7 +16,6 @@ function readDatabase() {
         }
         const data = fs.readFileSync(dbPath, 'utf8');
         const parsed = JSON.parse(data);
-        // Ensure baseline keys exist
         if (!parsed.guilds) parsed.guilds = {};
         if (!parsed.temporaryChannels) parsed.temporaryChannels = {};
         return parsed;
@@ -44,6 +43,16 @@ export async function getJoinToCreateConfig(client, guildId) {
     return db.guilds[guildId];
 }
 
+export async function setJoinToCreateConfig(client, guildId, settings) {
+    const db = readDatabase();
+    db.guilds[guildId] = {
+        enabled: settings.enabled ?? true,
+        triggerChannels: settings.triggerChannels || [],
+        channelNameTemplate: settings.channelNameTemplate || "{username}'s VC"
+    };
+    writeDatabase(db);
+}
+
 export async function updateJoinToCreateConfig(client, guildId, settings) {
     const db = readDatabase();
     if (!db.guilds[guildId]) {
@@ -51,6 +60,14 @@ export async function updateJoinToCreateConfig(client, guildId, settings) {
     }
     db.guilds[guildId] = { ...db.guilds[guildId], ...settings };
     writeDatabase(db);
+}
+
+export async function removeJoinToCreateConfig(client, guildId) {
+    const db = readDatabase();
+    if (db.guilds[guildId]) {
+        delete db.guilds[guildId];
+        writeDatabase(db);
+    }
 }
 
 export async function getTemporaryChannelInfo(client, guildId, channelId) {
