@@ -43,6 +43,10 @@ export async function getGuildConfig(guildId) {
     return db.guilds?.[guildId] || null;
 }
 
+export async function getJoinToCreateConfig(client, guildId) {
+    return await getGuildConfig(guildId);
+}
+
 export async function setJoinToCreateConfig(client, guildId, config) {
     const db = readDB();
     if (!db.guilds) db.guilds = {};
@@ -54,6 +58,15 @@ export async function setJoinToCreateConfig(client, guildId, config) {
     
     writeDB(db);
     console.log(`[Database] Configuration saved for guild ${guildId} at ${filePath}`);
+}
+
+export async function removeJoinToCreateConfig(client, guildId) {
+    const db = readDB();
+    if (db.guilds?.[guildId]) {
+        delete db.guilds[guildId];
+        writeDB(db);
+        console.log(`[Database] Configuration removed for guild ${guildId}`);
+    }
 }
 
 // --- TEMPORARY CHANNELS ---
