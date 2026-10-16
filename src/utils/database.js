@@ -1,5 +1,9 @@
-import fs from 'fs';
 import path from 'path';
+import fs from 'fs';
+
+// Automatically points to Railway's persistent volume if deployed, or locally if testing
+const DATA_DIR = fs.existsSync('/data') ? '/data' : './';
+const filePath = path.join(DATA_DIR, 'database.json');
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
