@@ -4,97 +4,86 @@ import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const dbFilePath = path.join(__dirname, '..', '..', 'database.json');
+const dbPath = path.join(__dirname, '../../database.json');
 
-// Charger les données depuis le fichier JSON au démarrage
-function loadDatabase() {
+// Helper to read database safely
+function readDatabase() {
     try {
-        if (fs.existsSync(dbFilePath)) {
-            const fileData = fs.readFileSync(dbFilePath, 'utf8');
-            return JSON.parse(fileData);
+        if (!fs.existsSync(dbPath)) {
+            const initialData = { guilds: {}, temporaryChannels: {} };
+            fs.writeFileSync(dbPath, JSON.stringify(initialData, null, 2));
+            return initialData;
         }
-    } catch (error) {
-        console.error('Erreur lors du chargement de la base de données:', error);
+        const data = fs.readFileSync(dbPath, 'utf8');
+        const parsed = JSON.parse(data);
+        // Ensure baseline keys exist
+        if (!parsed.guilds) parsed.guilds = {};
+        if (!parsed.temporaryChannels) parsed.temporaryChannels = {};
+        return parsed;
+    } catch (err) {
+        console.error('Error reading database, resetting:', err);
+        return { guilds: {}, temporaryChannels: {} };
     }
-    return { configs: {}, rooms: {}, userSettings: {} };
 }
 
-// Sauvegarder les données dans le fichier JSON
-function saveDatabase(data) {
+// Helper to write database safely
+function writeDatabase(data) {
     try {
-        fs.writeFileSync(dbFilePath, JSON.stringify(data, null, 2), 'utf8');
-    } catch (error) {
-        console.error('Erreur lors de la sauvegarde de la base de données:', error);
+        fs.writeFileSync(dbPath, JSON.stringify(data, null, 2));
+    } catch (err) {
+        console.error('Error writing database:', err);
     }
 }
 
-// Initialisation de la mémoire avec les données sauvegardées
-const dbData = loadDatabase();
-
-// 1. Obtenir la configuration Join-to-Create
 export async function getJoinToCreateConfig(client, guildId) {
-    return dbData.configs[guildId] || null;
+    const db = readDatabase();
+    if (!db.guilds[guildId]) {
+        db.guilds[guildId] = { enabled: false, triggerChannels: [], channelNameTemplate: "{username}'s VC" };
+        writeDatabase(db);
+    }
+    return db.guilds[guildId];
 }
 
-// 2. Définir/Sauvegarder la configuration Join-to-Create
-export async function setJoinToCreateConfig(client, guildId, config) {
-    dbData.configs[guildId] = config;
-    saveDatabase(dbData);
-    return true;
+export async function updateJoinToCreateConfig(client, guildId, settings) {
+    const db = readDatabase();
+    if (!db.guilds[guildId]) {
+        db.guilds[guildId] = { enabled: false, triggerChannels: [], channelNameTemplate: "{username}'s VC" };
+    }
+    db.guilds[guildId] = { ...db.guilds[guildId], ...settings };
+    writeDatabase(db);
 }
 
-// 3. Supprimer/Réinitialiser la configuration Join-to-Create
-export async function removeJoinToCreateConfig(client, guildId) {
-    delete dbData.configs[guildId];
-    saveDatabase(dbData);
-    return true;
+export async function getTemporaryChannelInfo(client, guildId, channelId) {
+    const db = readDatabase();
+    return db.temporaryChannels?.[channelId] || null;
 }
 
-// 4. Enregistrer un salon vocal temporaire
-export async function registerTemporaryChannel(client, guildId, channelId, ownerId, triggerChannelId) {
-    const userSettings = dbData.userSettings[`${guildId}:${ownerId}`] || { blacklist: [], coOwners: [] };
-
-    dbData.rooms[channelId] = {
+export async function registerTemporaryChannel(client, guildId, channelId, ownerId, triggerId) {
+    const db = readDatabase();
+    db.temporaryChannels[channelId] = {
         guildId,
         ownerId,
-        triggerChannelId,
+        triggerId,
+        coOwners: [],
+        blacklist: [],
         antiAbuse: false,
-        blacklist: userSettings.blacklist,
-        coOwners: userSettings.coOwners,
         createdAt: Date.now()
     };
-    saveDatabase(dbData);
-    return true;
+    writeDatabase(db);
 }
 
-// 5. Mettre à jour les paramètres d'un salon vocal temporaire
-export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, settings) {
-    if (dbData.rooms[channelId]) {
-        dbData.rooms[channelId] = { ...dbData.rooms[channelId], ...settings };
-    }
-    
-    // Sauvegarder globalement par utilisateur pour que les paramètres persistent
-    const userKey = `${guildId}:${ownerId}`;
-    const userSettings = dbData.userSettings[userKey] || { blacklist: [], coOwners: [] };
-    if (settings.blacklist) userSettings.blacklist = settings.blacklist;
-    if (settings.coOwners) userSettings.coOwners = settings.coOwners;
-    dbData.userSettings[userKey] = userSettings;
-
-    saveDatabase(dbData);
-    return true;
-}
-
-// 6. Désenregistrer un salon temporaire
 export async function unregisterTemporaryChannel(client, guildId, channelId) {
-    if (dbData.rooms[channelId]) {
-        delete dbData.rooms[channelId];
-        saveDatabase(dbData);
-        return true;
+    const db = readDatabase();
+    if (db.temporaryChannels[channelId]) {
+        delete db.temporaryChannels[channelId];
+        writeDatabase(db);
     }
-    return false;
 }
 
-// 7. Obtenir les informations d'un salon temporaire
-export async function getTemporaryChannelInfo(client, guildId, channelId) {
-    return dbData.rooms[channelId] || null;
+export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, settings) {
+    const db = readDatabase();
+    if (db.temporaryChannels[channelId]) {
+        db.temporaryChannels[channelId] = { ...db.temporaryChannels[channelId], ...settings };
+        writeDatabase(db);
+    }
 }
