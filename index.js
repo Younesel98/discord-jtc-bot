@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Collection, EmbedBuilder } from 'discord.js';
+import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -19,18 +19,34 @@ const client = new Client({
 
 client.commands = new Collection();
 
-// 1. Event Loader
-const eventsPath = path.join(__dirname, 'src/events');
-const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
+// 1. Load Slash Commands (/ commands)
+const commands = [];
+const commandsPath = path.join(__dirname, 'src/commands');
+if (fs.existsSync(commandsPath)) {
+    const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
+    for (const file of commandFiles) {
+        const commandModule = await import(`./src/commands/${file}`);
+        const command = commandModule.default;
+        if (command?.data) {
+            client.commands.set(command.data.name, command);
+            commands.push(command.data.toJSON());
+        }
+    }
+}
 
-for (const file of eventFiles) {
-    const eventModule = await import(`./src/events/${file}`);
-    const event = eventModule.default;
-    if (event?.name) {
-        if (event.once) {
-            client.once(event.name, (...args) => event.execute(...args, client));
-        } else {
-            client.on(event.name, (...args) => event.execute(...args, client));
+// 2. Load Events
+const eventsPath = path.join(__dirname, 'src/events');
+if (fs.existsSync(eventsPath)) {
+    const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
+    for (const file of eventFiles) {
+        const eventModule = await import(`./src/events/${file}`);
+        const event = eventModule.default;
+        if (event?.name) {
+            if (event.once) {
+                client.once(event.name, (...args) => event.execute(...args, client));
+            } else {
+                client.on(event.name, (...args) => event.execute(...args, client));
+            }
         }
     }
 }
@@ -42,7 +58,26 @@ async function fetchTargetMember(guild, mention, rawId) {
     return await guild.members.fetch(targetId).catch(() => null);
 }
 
-// 2. Text Command Handler (.v commands)
+// 3. Slash Command Interaction Handler
+client.on('interactionCreate', async interaction => {
+    if (!interaction.isChatInputCommand()) return;
+
+    const command = client.commands.get(interaction.commandName);
+    if (!command) return;
+
+    try {
+        await command.execute(interaction, client);
+    } catch (error) {
+        console.error(error);
+        if (interaction.replied || interaction.deferred) {
+            await interaction.followUp({ content: 'There was an error executing this command!', ephemeral: true });
+        } else {
+            await interaction.reply({ content: 'There was an error executing this command!', ephemeral: true });
+        }
+    }
+});
+
+// 4. Text Command Handler (.v commands)
 client.on('messageCreate', async message => {
     if (message.author.bot || !message.guild) return;
 
@@ -51,8 +86,8 @@ client.on('messageCreate', async message => {
 
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
-    const subCommand = args[0]?.toLowerCase();   // 'limit', 'status', 'info', etc.
-    const actionArg = args[1]?.toLowerCase();    // 'add', 'remove', or slot number
+    const subCommand = args[0]?.toLowerCase();   // 'limit', 'cowner', etc.
+    const actionArg = args[1]?.toLowerCase();    // 'add', 'remove', etc.
     const targetArg = args[2];                   // user mention/ID or value
 
     if (command === 'v') {
@@ -100,7 +135,6 @@ client.on('messageCreate', async message => {
                 }
 
                 try {
-                    // Set Voice Channel Status using Discord API endpoint
                     await client.rest.put(
                         `/channels/${voiceChannel.id}/voice-status`,
                         { body: { status: newStatus } }
@@ -108,13 +142,12 @@ client.on('messageCreate', async message => {
                     return message.reply({ content: `💬 Voice channel status updated to: **${newStatus}**` });
                 } catch (err) {
                     console.error('Failed to set channel status:', err);
-                    return message.reply({ content: '❌ Failed to update channel status. Make sure the bot has permission.' });
+                    return message.reply({ content: '❌ Failed to update channel status.' });
                 }
             }
 
             case 'info':
             case 'stats': {
-                const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
                 const everyonePermissions = voiceChannel.permissionsFor(everyoneRole);
                 const isLocked = !everyonePermissions?.has('Connect');
                 const isHidden = !everyonePermissions?.has('ViewChannel');
@@ -172,7 +205,6 @@ client.on('messageCreate', async message => {
 
             case 'permit': {
                 if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
-                
                 const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), actionArg);
                 if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
 
@@ -192,7 +224,6 @@ client.on('messageCreate', async message => {
 
             case 'kick': {
                 if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
-                
                 const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), actionArg);
                 if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
                 if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
@@ -236,7 +267,6 @@ client.on('messageCreate', async message => {
                 if (tempInfo.ownerId !== member.id) {
                     return message.reply({ content: '❌ Only the primary room owner can transfer ownership.' });
                 }
-                
                 const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), actionArg);
                 if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
                 if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
@@ -351,8 +381,21 @@ client.on('messageCreate', async message => {
     }
 });
 
-client.once('ready', () => {
+// 5. Bot Ready & Global Slash Command Registration
+client.once('ready', async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
+
+    const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
+    try {
+        console.log('Started refreshing application (/) commands.');
+        await rest.put(
+            Routes.applicationCommands(client.user.id),
+            { body: commands },
+        );
+        console.log('Successfully reloaded application (/) commands.');
+    } catch (error) {
+        console.error('Failed to register slash commands:', error);
+    }
 });
 
 client.login(process.env.TOKEN);
