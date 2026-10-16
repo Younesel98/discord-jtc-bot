@@ -379,26 +379,27 @@ client.on('messageCreate', async message => {
     }
 });
 
-// 5. Bot Ready & Global Slash Command Registration (With Automatic Cache Wipe)
+// 5. Bot Ready & Global Slash Command Registration
 client.once('clientReady', async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
 
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
     try {
-        console.log('Refreshing global application (/) commands across all servers...');
+        console.log(`Loaded ${commands.length} slash command(s):`, commands.map(c => c.name));
+        console.log('Started refreshing global application (/) commands.');
         
-        // Overwrite all global commands with the latest commands array
         await rest.put(
             Routes.applicationCommands(client.user.id),
             { body: commands },
         );
         
-        console.log('Successfully reloaded global application (/) commands!');
+        console.log('Successfully reloaded global application (/) commands.');
     } catch (error) {
         console.error('Failed to register global slash commands:', error);
     }
 });
 
 client.login(process.env.TOKEN);
+
 
 client.login(process.env.TOKEN);
