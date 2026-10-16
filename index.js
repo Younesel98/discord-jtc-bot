@@ -379,33 +379,19 @@ client.on('messageCreate', async message => {
     }
 });
 
-// 5. Bot Ready & Command Registration
 client.once('clientReady', async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
 
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
     try {
-        console.log(`Loaded ${commands.length} command(s):`, commands.map(c => c.name));
-        
-        // 1. Register Global Commands
+        // Register Global Commands ONLY
         await rest.put(
             Routes.applicationCommands(client.user.id),
-            { body: commands },
+            { body: commands }
         );
-        console.log('Successfully reloaded global application (/) commands.');
-
-        // 2. Register Guild Commands for Instant Sync across all joined servers
-        const guilds = await client.guilds.fetch();
-        for (const [guildId] of guilds) {
-            await rest.put(
-                Routes.applicationGuildCommands(client.user.id, guildId),
-                { body: commands },
-            ).catch(err => console.error(`Failed to register in guild ${guildId}:`, err));
-        }
-        console.log('Successfully synced slash commands instantly across ALL joined servers!');
-
+        console.log('✅ Successfully reloaded clean global application (/) commands.');
     } catch (error) {
-        console.error('Failed to register slash commands:', error);
+        console.error('Failed to register commands:', error);
     }
 });
 
