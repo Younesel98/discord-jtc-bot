@@ -387,6 +387,7 @@ client.once('clientReady', async () => {
     // Set Bot Presence Status
     client.user.setPresence({
         status: 'idle',
+        activities: []
     });
 
     // Verify stored trigger channels from persistent storage
