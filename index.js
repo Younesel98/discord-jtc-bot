@@ -2,8 +2,7 @@ import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder, Acti
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from './src/utils/database.js';
-
+import { getTemporaryChannelInfo, updateTemporaryChannelSettings, setJoinToCreateConfig } from './src/utils/database.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -392,6 +391,37 @@ client.once('clientReady', async () => {
         status: 'online',
     });
 
+    // --- AUTOMATIC TRIGGER CHANNEL SETUP ---
+    for (const [guildId, guild] of client.guilds.cache) {
+        try {
+            // Check if a trigger channel already exists on the server
+            let triggerChannel = guild.channels.cache.find(
+                c => c.type === 2 && (c.name.includes('Join to Create') || c.name.includes('➕'))
+            );
+
+            // If it doesn't exist, automatically create one
+            if (!triggerChannel) {
+                triggerChannel = await guild.channels.create({
+                    name: '➕ Join to Create',
+                    type: 2, // GuildVoice
+                });
+                console.log(`[Auto-Setup] Created new trigger channel in ${guild.name}`);
+            }
+
+            // Automatically bind it into the database on every boot
+            await setJoinToCreateConfig(client, guildId, {
+                enabled: true,
+                triggerChannels: [triggerChannel.id],
+                channelNameTemplate: "{username}'s VC"
+            });
+
+            console.log(`[Auto-Setup] Trigger channel active (${triggerChannel.id}) for ${guild.name}`);
+        } catch (err) {
+            console.error(`[Auto-Setup Failed] Could not auto-configure ${guild.name}:`, err.message);
+        }
+    }
+
+    // --- COMMAND REGISTRATION ---
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
     try {
         await rest.put(
