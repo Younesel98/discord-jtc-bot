@@ -4,6 +4,7 @@ import {
     registerTemporaryChannel, 
     unregisterTemporaryChannel 
 } from '../utils/database.js';
+import { PermissionsBitField } from 'discord.js';
 
 export default {
     name: 'voiceStateUpdate',
@@ -32,44 +33,43 @@ export default {
                 let permissionOverwrites = [];
 
                 if (parentCategory) {
-                    // Copy all role/user permission overwrites directly from the category
+                    // Copy all role/user permission overwrites directly from the category safely
                     permissionOverwrites = parentCategory.permissionOverwrites.cache.map(overwrite => ({
                         id: overwrite.id,
                         type: overwrite.type,
-                        allow: overwrite.allow.bitfield,
-                        deny: overwrite.deny.bitfield
+                        allow: overwrite.allow,
+                        deny: overwrite.deny
                     }));
                 } else {
-                    // Fallback default if not inside a category
                     permissionOverwrites.push({
                         id: guild.roles.everyone.id,
-                        allow: ['Connect', 'Speak']
+                        allow: [PermissionsBitField.Flags.Connect, PermissionsBitField.Flags.Speak]
                     });
                 }
 
                 // 2. Add owner specific management permissions on top of category rules
-                const existingOwnerOverwrite = permissionOverwrites.find(o => o.id === member.id);
-                if (existingOwnerOverwrite) {
-                    // Combine existing permissions with owner permissions
-                    existingOwnerOverwrite.allow = Array.from(new Set([
-                        ...existingOwnerOverwrite.allow,
-                        'Connect', 'ManageChannels', 'MuteMembers', 'DeafenMembers', 'MoveMembers', 'ViewChannel'
-                    ]));
+                const ownerIndex = permissionOverwrites.findIndex(o => o.id === member.id);
+                const ownerFlags = [
+                    PermissionsBitField.Flags.Connect,
+                    PermissionsBitField.Flags.ManageChannels,
+                    PermissionsBitField.Flags.MuteMembers,
+                    PermissionsBitField.Flags.DeafenMembers,
+                    PermissionsBitField.Flags.MoveMembers,
+                    PermissionsBitField.Flags.ViewChannel
+                ];
+
+                if (ownerIndex !== -1) {
+                    const existingAllow = new PermissionsBitField(permissionOverwrites[ownerIndex].allow);
+                    existingAllow.add(ownerFlags);
+                    permissionOverwrites[ownerIndex].allow = existingAllow;
                 } else {
                     permissionOverwrites.push({
                         id: member.id,
-                        allow: [
-                            'Connect', 
-                            'ManageChannels', 
-                            'MuteMembers', 
-                            'DeafenMembers', 
-                            'MoveMembers', 
-                            'ViewChannel'
-                        ]
+                        allow: ownerFlags
                     });
                 }
 
-                // 3. Create the temporary voice channel
+                // 3. Create the temporary voice channel inheriting category restrictions
                 const createdChannel = await guild.channels.create({
                     name: channelName,
                     type: 2, // GuildVoice
