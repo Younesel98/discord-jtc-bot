@@ -11,7 +11,6 @@ export default {
         const guildId = newState.guild.id;
         const config = await getJoinToCreateConfig(client, guildId);
 
-        // 1. Check if the Join-to-Create system is configured and enabled for this server
         if (!config || !config.enabled) return;
 
         const triggerChannelIds = config.triggerChannels || [];
@@ -22,42 +21,66 @@ export default {
         if (newState.channel && triggerChannelIds.includes(newState.channel.id)) {
             const member = newState.member;
             const guild = newState.guild;
-            const parentCategory = newState.channel.parentId;
+            const parentCategory = newState.channel.parent; // Parent category channel object
 
-            // Format default channel name: {username}'s VC
             const channelName = config.channelNameTemplate
                 ? config.channelNameTemplate.replace('{username}', member.user.username)
                 : `${member.user.username}'s VC`;
 
             try {
-                // Create the temporary voice channel
+                // 1. Start with parent category permissions (if category exists)
+                let permissionOverwrites = [];
+
+                if (parentCategory) {
+                    // Copy all role/user permission overwrites directly from the category
+                    permissionOverwrites = parentCategory.permissionOverwrites.cache.map(overwrite => ({
+                        id: overwrite.id,
+                        type: overwrite.type,
+                        allow: overwrite.allow.bitfield,
+                        deny: overwrite.deny.bitfield
+                    }));
+                } else {
+                    // Fallback default if not inside a category
+                    permissionOverwrites.push({
+                        id: guild.roles.everyone.id,
+                        allow: ['Connect', 'Speak']
+                    });
+                }
+
+                // 2. Add owner specific management permissions on top of category rules
+                const existingOwnerOverwrite = permissionOverwrites.find(o => o.id === member.id);
+                if (existingOwnerOverwrite) {
+                    // Combine existing permissions with owner permissions
+                    existingOwnerOverwrite.allow = Array.from(new Set([
+                        ...existingOwnerOverwrite.allow,
+                        'Connect', 'ManageChannels', 'MuteMembers', 'DeafenMembers', 'MoveMembers', 'ViewChannel'
+                    ]));
+                } else {
+                    permissionOverwrites.push({
+                        id: member.id,
+                        allow: [
+                            'Connect', 
+                            'ManageChannels', 
+                            'MuteMembers', 
+                            'DeafenMembers', 
+                            'MoveMembers', 
+                            'ViewChannel'
+                        ]
+                    });
+                }
+
+                // 3. Create the temporary voice channel
                 const createdChannel = await guild.channels.create({
                     name: channelName,
-                    type: 2, // 2 = GuildVoice
-                    parent: parentCategory,
-                    permissionOverwrites: [
-                        {
-                            id: guild.roles.everyone.id,
-                            allow: ['Connect', 'Speak']
-                        },
-                        {
-                            id: member.id,
-                            allow: [
-                                'Connect', 
-                                'ManageChannels', 
-                                'MuteMembers', 
-                                'DeafenMembers', 
-                                'MoveMembers', 
-                                'ViewChannel'
-                            ]
-                        }
-                    ]
+                    type: 2, // GuildVoice
+                    parent: parentCategory?.id,
+                    permissionOverwrites: permissionOverwrites
                 });
 
-                // Move the user into their new temporary voice room
+                // Move user to the created channel
                 await member.voice.setChannel(createdChannel);
 
-                // Save room information in database.json
+                // Register channel in database
                 await registerTemporaryChannel(
                     client, 
                     guildId, 
@@ -78,12 +101,8 @@ export default {
             const tempInfo = await getTemporaryChannelInfo(client, guildId, oldState.channel.id);
             
             if (tempInfo) {
-                // Check if there are no members remaining in the room
                 if (oldState.channel.members.size === 0) {
-                    // Unregister from database.json
                     await unregisterTemporaryChannel(client, guildId, oldState.channel.id);
-
-                    // Delete the channel from the Discord server
                     await oldState.channel.delete().catch(err => {
                         console.error(`Failed to delete temporary channel ${oldState.channel.id}:`, err.message);
                     });
