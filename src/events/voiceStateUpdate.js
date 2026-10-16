@@ -9,8 +9,8 @@ import {
 export default {
     name: 'voiceStateUpdate',
     async execute(oldState, newState, client) {
-        const guildId = newState.guild.id;
-        const member = newState.member;
+        const guildId = newState.guild.id || oldState.guild.id;
+        const member = newState.member || oldState.member;
 
         if (member?.user.bot) return;
 
@@ -18,7 +18,25 @@ export default {
             const config = await getJoinToCreateConfig(client, guildId);
             if (!config.enabled) return;
 
-            // 1. USER JOINED A TRIGGER CHANNEL
+            // ==========================================
+            // 1. CLEANUP EMPTY ROOMS (Triggers whenever user LEAVES or MOVES from a VC)
+            // ==========================================
+            if (oldState.channelId && oldState.channelId !== newState.channelId) {
+                const tempInfo = await getTemporaryChannelInfo(client, guildId, oldState.channelId);
+                
+                if (tempInfo) {
+                    const oldChannel = await oldState.guild.channels.fetch(oldState.channelId).catch(() => null);
+
+                    if (oldChannel && oldChannel.isVoiceBased() && oldChannel.members.size === 0) {
+                        await unregisterTemporaryChannel(client, guildId, oldChannel.id);
+                        await oldChannel.delete('Empty temporary channel').catch(() => null);
+                    }
+                }
+            }
+
+            // ==========================================
+            // 2. USER JOINED A TRIGGER CHANNEL
+            // ==========================================
             if (newState.channelId && config.triggerChannels?.includes(newState.channelId)) {
                 const triggerChannel = newState.channel;
                 
@@ -51,7 +69,7 @@ export default {
                 await member.voice.setChannel(tempChannel);
                 await registerTemporaryChannel(client, guildId, tempChannel.id, member.id, triggerChannel.id);
 
-                // Send sleek, modern welcome embed
+                // Send welcome embed
                 try {
                     const welcomeEmbed = new EmbedBuilder()
                         .setColor('#5865F2')
@@ -116,7 +134,9 @@ export default {
                 }
             }
 
-            // 1.5. ANTI-ABUSE CHECK
+            // ==========================================
+            // 3. ANTI-ABUSE CHECK
+            // ==========================================
             if (newState.channelId && (!oldState.channelId || oldState.channelId !== newState.channelId)) {
                 const tempInfo = await getTemporaryChannelInfo(client, guildId, newState.channelId);
                 
@@ -138,19 +158,6 @@ export default {
                         } catch (err) {
                             console.error('Failed to disconnect bypass user:', err);
                         }
-                    }
-                }
-            }
-
-            // 2. USER LEFT A CHANNEL (Cleanup empty rooms)
-            if (oldState.channelId && !newState.channelId) {
-                const tempInfo = await getTemporaryChannelInfo(client, guildId, oldState.channelId);
-                if (tempInfo) {
-                    const channel = await oldState.guild.channels.fetch(oldState.channelId).catch(() => null);
-
-                    if (channel && channel.isVoiceBased() && channel.members.size === 0) {
-                        await unregisterTemporaryChannel(client, guildId, channel.id);
-                        await channel.delete('Empty temporary channel');
                     }
                 }
             }
