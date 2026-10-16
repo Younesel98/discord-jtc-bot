@@ -386,10 +386,6 @@ client.once('clientReady', async () => {
 
     // Set Bot Presence Status
     client.user.setPresence({
-        activities: [{ 
-            name: null , 
-            type: ActivityType.Streaming 
-        }],
         status: 'idle',
     });
 
