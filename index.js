@@ -382,26 +382,21 @@ client.on('messageCreate', async message => {
 });
 
 // 5. Bot Ready & Global Slash Command Registration
-// 5. Bot Ready & Instant Guild Slash Command Registration
-client.once('ready', async () => {
+client.once('clientReady', async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
 
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
-    
-    // REPLACE THIS WITH YOUR ACTUAL DISCORD SERVER ID
-    const GUILD_ID = 'YOUR_SERVER_ID_HERE'; 
-
     try {
-        console.log('Started refreshing guild-specific (/) commands.');
+        console.log('Started refreshing global application (/) commands.');
         
         await rest.put(
-            Routes.applicationGuildCommands(client.user.id, GUILD_ID),
+            Routes.applicationCommands(client.user.id),
             { body: commands },
         );
         
-        console.log('Successfully reloaded guild (/) commands instantly!');
+        console.log('Successfully reloaded global application (/) commands.');
     } catch (error) {
-        console.error('Failed to register slash commands:', error);
+        console.error('Failed to register global slash commands:', error);
     }
 });
 
