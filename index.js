@@ -379,8 +379,19 @@ client.on('messageCreate', async message => {
     }
 });
 
+import { ActivityType } from 'discord.js'; // 👈 Make sure this is imported at the top of your index.js
+
 client.once('clientReady', async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
+
+    // 👉 Add the presence settings right here:
+    client.user.setPresence({
+        activities: [{ 
+            name: '/setjointocreate', 
+            type: ActivityType.Watching 
+        }],
+        status: 'online',
+    });
 
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
     try {
@@ -396,7 +407,7 @@ client.once('clientReady', async () => {
         for (const [guildId] of guilds) {
             await rest.put(
                 Routes.applicationGuildCommands(client.user.id, guildId),
-                { body: [] } // 👈 Sending an empty array removes duplicate guild commands!
+                { body: [] }
             ).catch(err => console.error(`Failed to clear guild ${guildId}:`, err.message));
         }
         console.log('🧹 Old guild commands cleared successfully!');
@@ -405,5 +416,4 @@ client.once('clientReady', async () => {
         console.error('Failed to register commands:', error);
     }
 });
-
 client.login(process.env.TOKEN);
