@@ -384,12 +384,23 @@ client.once('clientReady', async () => {
 
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
     try {
-        // Register Global Commands ONLY
+        // 1. Register Global Commands
         await rest.put(
             Routes.applicationCommands(client.user.id),
             { body: commands }
         );
-        console.log('✅ Successfully reloaded clean global application (/) commands.');
+        console.log('✅ Global commands updated.');
+
+        // 2. Clear old Guild Commands from all servers to prevent duplicates
+        const guilds = await client.guilds.fetch();
+        for (const [guildId] of guilds) {
+            await rest.put(
+                Routes.applicationGuildCommands(client.user.id, guildId),
+                { body: [] } // 👈 Sending an empty array removes duplicate guild commands!
+            ).catch(err => console.error(`Failed to clear guild ${guildId}:`, err.message));
+        }
+        console.log('🧹 Old guild commands cleared successfully!');
+
     } catch (error) {
         console.error('Failed to register commands:', error);
     }
