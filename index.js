@@ -1,8 +1,8 @@
-import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder } from 'discord.js';
+import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder, ActivityType } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from './src/utils/database.js';
+import { getJoinToCreateConfig, getTemporaryChannelInfo, updateTemporaryChannelSettings, registerTemporaryChannel, unregisterTemporaryChannel } from './src/utils/database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -34,7 +34,7 @@ if (fs.existsSync(commandsPath)) {
     }
 }
 
-// 2. Load Events
+// 2. Load Events (if any are in src/events)
 const eventsPath = path.join(__dirname, 'src/events');
 if (fs.existsSync(eventsPath)) {
     const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
@@ -77,7 +77,67 @@ client.on('interactionCreate', async interaction => {
     }
 });
 
-// 4. Text Command Handler (.v commands)
+// 4. Join-to-Create Voice State Handler (Creates & Cleans up temporary channels)
+client.on('voiceStateUpdate', async (oldState, newState) => {
+    const guildId = newState.guild.id;
+    const config = await getJoinToCreateConfig(client, guildId);
+
+    if (!config || !config.enabled) return;
+
+    const triggerChannelIds = config.triggerChannels || [];
+
+    // User joined a trigger channel
+    if (newState.channel && triggerChannelIds.includes(newState.channel.id)) {
+        const member = newState.member;
+        const guild = newState.guild;
+        const parentCategory = newState.channel.parentId;
+
+        // Format channel name: {username}'s VC
+        const channelName = config.channelNameTemplate
+            ? config.channelNameTemplate.replace('{username}', member.user.username)
+            : `${member.user.username}'s VC`;
+
+        try {
+            // Create the temporary voice channel
+            const createdChannel = await guild.channels.create({
+                name: channelName,
+                type: 2, // GuildVoice
+                parent: parentCategory,
+                permissionOverwrites: [
+                    {
+                        id: guild.roles.everyone.id,
+                        allow: ['Connect', 'Speak']
+                    },
+                    {
+                        id: member.id,
+                        allow: ['Connect', 'ManageChannels', 'MuteMembers', 'DeafenMembers', 'MoveMembers', 'ViewChannel']
+                    }
+                ]
+            });
+
+            // Move user into their newly created channel
+            await member.voice.setChannel(createdChannel);
+
+            // Register room in database
+            await registerTemporaryChannel(client, guildId, createdChannel.id, member.id, newState.channel.id);
+        } catch (error) {
+            console.error('Failed to create Join-to-Create channel:', error);
+        }
+    }
+
+    // Check if someone left a temporary channel and delete it if empty
+    if (oldState.channel) {
+        const tempInfo = await getTemporaryChannelInfo(client, guildId, oldState.channel.id);
+        if (tempInfo) {
+            if (oldState.channel.members.size === 0) {
+                await unregisterTemporaryChannel(client, guildId, oldState.channel.id);
+                await oldState.channel.delete().catch(() => {});
+            }
+        }
+    }
+});
+
+// 5. Text Command Handler (.v commands)
 client.on('messageCreate', async message => {
     if (message.author.bot || !message.guild) return;
 
@@ -87,8 +147,8 @@ client.on('messageCreate', async message => {
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
     const subCommand = args[0]?.toLowerCase();   // 'limit', 'cowner', etc.
-    const actionArg = args[1]?.toLowerCase();    // 'add', 'remove', etc.
-    const targetArg = args[2];                   // user mention/ID or value
+    const actionArg = args[1]?.toLowerCase();     // 'add', 'remove', etc.
+    const targetArg = args[2];                    // user mention/ID or value
 
     if (command === 'v') {
         const member = message.member;
@@ -379,12 +439,11 @@ client.on('messageCreate', async message => {
     }
 });
 
-import { ActivityType } from 'discord.js'; // 👈 Make sure this is imported at the top of your index.js
-
+// Client Ready Event & Command Registration
 client.once('clientReady', async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
 
-    // 👉 Add the presence settings right here:
+    // Set Bot Presence Status
     client.user.setPresence({
         activities: [{ 
             name: '/setjointocreate', 
@@ -416,4 +475,5 @@ client.once('clientReady', async () => {
         console.error('Failed to register commands:', error);
     }
 });
+
 client.login(process.env.TOKEN);
