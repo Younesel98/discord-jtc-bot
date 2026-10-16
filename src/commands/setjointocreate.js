@@ -1,4 +1,4 @@
-import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
 import { getJoinToCreateConfig, setJoinToCreateConfig, removeJoinToCreateConfig } from '../utils/database.js';
 
 export default {
@@ -13,6 +13,7 @@ export default {
                 .addChannelOption(option =>
                     option.setName('channel')
                         .setDescription('The voice channel that triggers room creation')
+                        .addChannelTypes(ChannelType.GuildVoice) // 👈 ONLY Voice Channels will appear in the dropdown!
                         .setRequired(true)
                 )
         )
@@ -49,11 +50,7 @@ export default {
 
             const triggerChannel = interaction.options.getChannel('channel');
 
-            if (triggerChannel.type !== 2) { // 2 = GuildVoice
-                return interaction.reply({ content: '❌ Please select a valid **Voice Channel** as the trigger!', ephemeral: true });
-            }
-
-            // Directly hardcoded template: {username}'s VC
+            // Hardcoded template: {username}'s VC
             const config = {
                 enabled: true,
                 triggerChannels: [triggerChannel.id],
