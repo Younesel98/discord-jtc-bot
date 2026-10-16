@@ -93,7 +93,6 @@ export async function addTemporaryChannel(client, guildId, channelId, ownerId, s
     writeDB(db);
 }
 
-// Alias to fix the import error in voiceStateUpdate.js
 export async function registerTemporaryChannel(client, guildId, channelId, ownerId, settings = {}) {
     return await addTemporaryChannel(client, guildId, channelId, ownerId, settings);
 }
@@ -104,6 +103,11 @@ export async function removeTemporaryChannel(client, guildId, channelId) {
         delete db.temporaryChannels[guildId][channelId];
         writeDB(db);
     }
+}
+
+// Alias to fix the import error in voiceStateUpdate.js
+export async function unregisterTemporaryChannel(client, guildId, channelId) {
+    return await removeTemporaryChannel(client, guildId, channelId);
 }
 
 export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, newSettings) {
