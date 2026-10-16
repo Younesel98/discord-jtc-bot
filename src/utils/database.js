@@ -1,110 +1,102 @@
-import path from 'path';
 import fs from 'fs';
+import path from 'path';
 
-// Automatically points to Railway's persistent volume if deployed, or locally if testing
+// Uses Railway's persistent volume (/data) if available, or current folder locally
 const DATA_DIR = fs.existsSync('/data') ? '/data' : './';
 const filePath = path.join(DATA_DIR, 'database.json');
-import { fileURLToPath } from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const dbPath = path.join(__dirname, '../../database.json');
+// Ensure directory exists
+if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+}
 
-// Helper to read database safely
-function readDatabase() {
+// Ensure database file exists
+if (!fs.existsSync(filePath)) {
+    fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }, null, 2));
+}
+
+// Helper to safely read database
+function readDB() {
     try {
-        if (!fs.existsSync(dbPath)) {
-            const initialData = { guilds: {}, temporaryChannels: {} };
-            fs.writeFileSync(dbPath, JSON.stringify(initialData, null, 2));
-            return initialData;
-        }
-        const data = fs.readFileSync(dbPath, 'utf8');
-        const parsed = JSON.parse(data);
-        if (!parsed.guilds) parsed.guilds = {};
-        if (!parsed.temporaryChannels) parsed.temporaryChannels = {};
-        return parsed;
+        if (!fs.existsSync(filePath)) return { guilds: {}, temporaryChannels: {} };
+        const data = fs.readFileSync(filePath, 'utf8');
+        return JSON.parse(data);
     } catch (err) {
-        console.error('Error reading database, resetting:', err);
+        console.error('[Database Read Error]:', err.message);
         return { guilds: {}, temporaryChannels: {} };
     }
 }
 
-// Helper to write database safely
-function writeDatabase(data) {
+// Helper to safely write database
+function writeDB(data) {
     try {
-        fs.writeFileSync(dbPath, JSON.stringify(data, null, 2));
+        fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
     } catch (err) {
-        console.error('Error writing database:', err);
+        console.error('[Database Write Error]:', err.message);
     }
 }
 
-export async function getJoinToCreateConfig(client, guildId) {
-    const db = readDatabase();
-    if (!db.guilds[guildId]) {
-        db.guilds[guildId] = { enabled: false, triggerChannels: [], channelNameTemplate: "{username}'s VC" };
-        writeDatabase(db);
-    }
-    return db.guilds[guildId];
+// --- GUILD CONFIGURATIONS ---
+
+export async function getGuildConfig(guildId) {
+    const db = readDB();
+    return db.guilds?.[guildId] || null;
 }
 
-export async function setJoinToCreateConfig(client, guildId, settings) {
-    const db = readDatabase();
+export async function setJoinToCreateConfig(client, guildId, config) {
+    const db = readDB();
+    if (!db.guilds) db.guilds = {};
+    
     db.guilds[guildId] = {
-        enabled: settings.enabled ?? true,
-        triggerChannels: settings.triggerChannels || [],
-        channelNameTemplate: settings.channelNameTemplate || "{username}'s VC"
+        ...db.guilds[guildId],
+        ...config
     };
-    writeDatabase(db);
+    
+    writeDB(db);
+    console.log(`[Database] Configuration saved for guild ${guildId} at ${filePath}`);
 }
 
-export async function updateJoinToCreateConfig(client, guildId, settings) {
-    const db = readDatabase();
-    if (!db.guilds[guildId]) {
-        db.guilds[guildId] = { enabled: false, triggerChannels: [], channelNameTemplate: "{username}'s VC" };
-    }
-    db.guilds[guildId] = { ...db.guilds[guildId], ...settings };
-    writeDatabase(db);
-}
-
-export async function removeJoinToCreateConfig(client, guildId) {
-    const db = readDatabase();
-    if (db.guilds[guildId]) {
-        delete db.guilds[guildId];
-        writeDatabase(db);
-    }
-}
+// --- TEMPORARY CHANNELS ---
 
 export async function getTemporaryChannelInfo(client, guildId, channelId) {
-    const db = readDatabase();
-    return db.temporaryChannels?.[channelId] || null;
+    const db = readDB();
+    const tempChannels = db.temporaryChannels?.[guildId] || {};
+    return tempChannels[channelId] || null;
 }
 
-export async function registerTemporaryChannel(client, guildId, channelId, ownerId, triggerId) {
-    const db = readDatabase();
-    db.temporaryChannels[channelId] = {
-        guildId,
+export async function addTemporaryChannel(client, guildId, channelId, ownerId, settings = {}) {
+    const db = readDB();
+    if (!db.temporaryChannels) db.temporaryChannels = {};
+    if (!db.temporaryChannels[guildId]) db.temporaryChannels[guildId] = {};
+
+    db.temporaryChannels[guildId][channelId] = {
         ownerId,
-        triggerId,
-        coOwners: [],
-        blacklist: [],
-        antiAbuse: false,
+        coOwners: settings.coOwners || [],
+        blacklist: settings.blacklist || [],
+        antiAbuse: settings.antiAbuse || false,
         createdAt: Date.now()
     };
-    writeDatabase(db);
+
+    writeDB(db);
 }
 
-export async function unregisterTemporaryChannel(client, guildId, channelId) {
-    const db = readDatabase();
-    if (db.temporaryChannels[channelId]) {
-        delete db.temporaryChannels[channelId];
-        writeDatabase(db);
+export async function removeTemporaryChannel(client, guildId, channelId) {
+    const db = readDB();
+    if (db.temporaryChannels?.[guildId]?.[channelId]) {
+        delete db.temporaryChannels[guildId][channelId];
+        writeDB(db);
     }
 }
 
-export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, settings) {
-    const db = readDatabase();
-    if (db.temporaryChannels[channelId]) {
-        db.temporaryChannels[channelId] = { ...db.temporaryChannels[channelId], ...settings };
-        writeDatabase(db);
+export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, newSettings) {
+    const db = readDB();
+    if (db.temporaryChannels?.[guildId]?.[channelId]) {
+        db.temporaryChannels[guildId][channelId] = {
+            ...db.temporaryChannels[guildId][channelId],
+            ...newSettings
+        };
+        writeDB(db);
     }
 }
+
+export { filePath };
