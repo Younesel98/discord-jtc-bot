@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getTemporaryChannelInfo, updateTemporaryChannelSettings, setJoinToCreateConfig } from './src/utils/database.js';
+
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
@@ -86,8 +87,8 @@ client.on('messageCreate', async message => {
     const args = message.content.slice(prefix.length).trim().split(/ +/);
     const command = args.shift().toLowerCase(); // 'v'
     const subCommand = args[0]?.toLowerCase();   // 'limit', 'cowner', etc.
-    const actionArg = args[1]?.toLowerCase();     // 'add', 'remove', etc.
-    const targetArg = args[2];                    // user mention/ID or value
+    const actionArg = args[1]?.toLowerCase();      // 'add', 'remove', etc.
+    const targetArg = args[2];                     // user mention/ID or value
 
     if (command === 'v') {
         const member = message.member;
@@ -391,33 +392,31 @@ client.once('clientReady', async () => {
         status: 'online',
     });
 
-    // --- AUTOMATIC TRIGGER CHANNEL SETUP ---
+    // --- AUTOMATIC TRIGGER CHANNEL DISCOVERY (SANS AUTO-CRÉATION) ---
     for (const [guildId, guild] of client.guilds.cache) {
         try {
-            // Check if a trigger channel already exists on the server
-            let triggerChannel = guild.channels.cache.find(
-                c => c.type === 2 && (c.name.includes('Join to Create') || c.name.includes('➕'))
+            // Recherche d'un salon vocal existant contenant "join to create" ou "➕"
+            const triggerChannel = guild.channels.cache.find(
+                c => c.type === 2 && (
+                    c.name.toLowerCase().includes('join to create') || 
+                    c.name.includes('➕') ||
+                    c.name.toLowerCase().includes('create')
+                )
             );
 
-            // If it doesn't exist, automatically create one
-            if (!triggerChannel) {
-                triggerChannel = await guild.channels.create({
-                    name: '➕ Join to Create',
-                    type: 2, // GuildVoice
+            if (triggerChannel) {
+                // Liaison automatique si le salon existe déjà
+                await setJoinToCreateConfig(client, guildId, {
+                    enabled: true,
+                    triggerChannels: [triggerChannel.id],
+                    channelNameTemplate: "{username}'s VC"
                 });
-                console.log(`[Auto-Setup] Created new trigger channel in ${guild.name}`);
+                console.log(`[Auto-Setup] Salon déclencheur existant lié (${triggerChannel.id}) pour ${guild.name}`);
+            } else {
+                console.log(`[Auto-Setup] Aucun salon déclencheur trouvé dans ${guild.name}. Renommez un salon vocal existant pour l'utiliser.`);
             }
-
-            // Automatically bind it into the database on every boot
-            await setJoinToCreateConfig(client, guildId, {
-                enabled: true,
-                triggerChannels: [triggerChannel.id],
-                channelNameTemplate: "{username}'s VC"
-            });
-
-            console.log(`[Auto-Setup] Trigger channel active (${triggerChannel.id}) for ${guild.name}`);
         } catch (err) {
-            console.error(`[Auto-Setup Failed] Could not auto-configure ${guild.name}:`, err.message);
+            console.error(`[Auto-Setup Failed] Échec de la configuration pour ${guild.name}:`, err.message);
         }
     }
 
