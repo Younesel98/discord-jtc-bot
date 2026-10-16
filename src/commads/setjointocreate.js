@@ -1,6 +1,6 @@
 import { SlashCommandBuilder, PermissionFlagsBits } from 'discord.js';
+import { setJoinToCreateConfig } from '../utils/database.js';
 
-// We will store server configurations globally in memory or your database
 export default {
     data: new SlashCommandBuilder()
         .setName('setjointocreate')
@@ -26,8 +26,6 @@ export default {
             return interaction.reply({ content: '❌ Please select a valid **Voice Channel** as the trigger!', ephemeral: true });
         }
 
-        // Save configuration to database/memory helper
-        // We'll update getJoinToCreateConfig to support saving per guild
         const config = {
             enabled: true,
             triggerChannels: [triggerChannel.id],
@@ -35,9 +33,7 @@ export default {
             channelNameTemplate: customTemplate
         };
 
-        // Save to your database storage map
-        client.jtcConfigs = client.jtcConfigs || new Map();
-        client.jtcConfigs.set(guildId, config);
+        await setJoinToCreateConfig(client, guildId, config);
 
         return interaction.reply({
             content: `✅ **Join-to-Create configured successfully!**\n` +
