@@ -13,14 +13,16 @@ export default {
         )
         .addStringOption(option =>
             option.setName('template')
-                .setDescription('Name template (e.g., {username}\'s Room)')
+                .setDescription('Name template (default: {username}\'s VC)')
                 .setRequired(false)
         ),
 
     async execute(interaction, client) {
         const guildId = interaction.guild.id;
         const triggerChannel = interaction.options.getChannel('channel');
-        const customTemplate = interaction.options.getString('template') || "{username}'s Vc";
+        
+        // Set the default template here to use {username}'s VC
+        const customTemplate = interaction.options.getString('template') || "{username}'s VC";
 
         if (triggerChannel.type !== 2) { // 2 = GuildVoice
             return interaction.reply({ content: '❌ Please select a valid **Voice Channel** as the trigger!', ephemeral: true });
