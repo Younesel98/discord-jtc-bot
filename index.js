@@ -2,7 +2,7 @@ import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder, Acti
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getTemporaryChannelInfo, updateTemporaryChannelSettings, setJoinToCreateConfig } from './src/utils/database.js';
+import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from './src/utils/database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -391,34 +391,6 @@ client.once('clientReady', async () => {
         }],
         status: 'online',
     });
-
-    // --- AUTOMATIC TRIGGER CHANNEL DISCOVERY (SANS AUTO-CRÉATION) ---
-    for (const [guildId, guild] of client.guilds.cache) {
-        try {
-            // Recherche d'un salon vocal existant contenant "join to create" ou "➕"
-            const triggerChannel = guild.channels.cache.find(
-                c => c.type === 2 && (
-                    c.name.toLowerCase().includes('join to create') || 
-                    c.name.includes('➕') ||
-                    c.name.toLowerCase().includes('create')
-                )
-            );
-
-            if (triggerChannel) {
-                // Liaison automatique si le salon existe déjà
-                await setJoinToCreateConfig(client, guildId, {
-                    enabled: true,
-                    triggerChannels: [triggerChannel.id],
-                    channelNameTemplate: "{username}'s VC"
-                });
-                console.log(`[Auto-Setup] Salon déclencheur existant lié (${triggerChannel.id}) pour ${guild.name}`);
-            } else {
-                console.log(`[Auto-Setup] Aucun salon déclencheur trouvé dans ${guild.name}. Renommez un salon vocal existant pour l'utiliser.`);
-            }
-        } catch (err) {
-            console.error(`[Auto-Setup Failed] Échec de la configuration pour ${guild.name}:`, err.message);
-        }
-    }
 
     // --- COMMAND REGISTRATION ---
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
