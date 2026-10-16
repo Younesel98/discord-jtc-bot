@@ -1,9 +1,8 @@
-
 import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder, ActivityType } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from './src/utils/database.js';
+import { getTemporaryChannelInfo, updateTemporaryChannelSettings, getGuildConfig, filePath } from './src/utils/database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -71,9 +70,9 @@ client.on('interactionCreate', async interaction => {
     } catch (error) {
         console.error(error);
         if (interaction.replied || interaction.deferred) {
-            await interaction.followUp({ content: 'There was an error executing this command!', ephemeral: true });
+            await interaction.followUp({ content: 'There was an error executing this command!', flags: 64 });
         } else {
-            await interaction.reply({ content: 'There was an error executing this command!', ephemeral: true });
+            await interaction.reply({ content: 'There was an error executing this command!', flags: 64 });
         }
     }
 });
@@ -392,6 +391,16 @@ client.once('clientReady', async () => {
         }],
         status: 'online',
     });
+
+    // Verify stored trigger channels from persistent storage
+    for (const [guildId, guild] of client.guilds.cache) {
+        const config = await getGuildConfig(guildId);
+        if (config?.triggerChannels?.length > 0) {
+            console.log(`[DB Check] Server "${guild.name}" loaded trigger channels:`, config.triggerChannels);
+        } else {
+            console.warn(`[DB Check] Server "${guild.name}" has NO saved trigger channels in ${filePath}. Use /setjointocreate in Discord.`);
+        }
+    }
 
     // --- COMMAND REGISTRATION ---
     const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
