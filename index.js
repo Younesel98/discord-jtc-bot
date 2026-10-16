@@ -104,11 +104,9 @@ client.on('messageCreate', async message => {
             return message.reply({ content: '❌ This is not a registered temporary voice channel.' });
         }
 
-        // Initialize collections if absent
         tempInfo.blacklist = tempInfo.blacklist || [];
         tempInfo.coOwners = tempInfo.coOwners || [];
 
-        // Helper to check if caller is owner or co-owner
         const isOwnerOrCoOwner = (userId) => {
             return tempInfo.ownerId === userId || tempInfo.coOwners.includes(userId);
         };
@@ -166,7 +164,7 @@ client.on('messageCreate', async message => {
                     .addFields(
                         { name: '👑 **Owner**', value: `<@${tempInfo.ownerId}>`, inline: true },
                         { name: '⭐ **Co-Owners**', value: coOwnersList, inline: true },
-                        { name: '👥 **Capacity**', value: `${currentMembers} / ${userLimit}`, inline: true },
+                        { name: '👥 **Capacity**', value: `${currentMembers} /${userLimit}`, inline: true },
                         { name: '🔒 **Locked**', value: isLocked ? 'Yes 🔒' : 'No 🔓', inline: true },
                         { name: '👁️ **Hidden**', value: isHidden ? 'Yes 👁️‍🗨️' : 'No 👁️', inline: true },
                         { name: '🛡️ **Anti-Abuse**', value: tempInfo.antiAbuse ? 'Enabled 🛡️' : 'Disabled ❌', inline: true },
@@ -315,89 +313,4 @@ client.on('messageCreate', async message => {
                         await targetUser.voice.disconnect();
                     }
                     await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
-                    return message.reply({ content: `🚫 Blacklisted ${targetUser.user.tag} from your channel.` });
-                } 
-                else if (actionArg === 'remove') {
-                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
-                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to remove.' });
-                    
-                    tempInfo.blacklist = tempInfo.blacklist.filter(id => id !== targetUser.id);
-                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { blacklist: tempInfo.blacklist });
-                    
-                    await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: null });
-                    return message.reply({ content: `✅ Removed ${targetUser.user.tag} from the blacklist.` });
-                } 
-                else if (actionArg === 'clear') {
-                    tempInfo.blacklist = [];
-                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { blacklist: tempInfo.blacklist });
-                    return message.reply({ content: '🧹 Blacklist has been cleared.' });
-                }
-                else {
-                    return message.reply({ content: '❌ Usage: `.v bl add @User/ID`, `.v bl remove @User/ID`, or `.v bl clear`.' });
-                }
-            }
-
-            case 'cowner': {
-                if (tempInfo.ownerId !== member.id) {
-                    return message.reply({ content: '❌ Only the primary room owner can manage co-owners.' });
-                }
-
-                if (actionArg === 'add') {
-                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
-                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to add as co-owner.' });
-                    
-                    if (!tempInfo.coOwners.includes(targetUser.id)) tempInfo.coOwners.push(targetUser.id);
-                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
-                    
-                    return message.reply({ content: `⭐ Added <@${targetUser.id}> as a co-owner.` });
-                }
-                else if (actionArg === 'remove') {
-                    const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
-                    if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID to remove.' });
-                    
-                    tempInfo.coOwners = tempInfo.coOwners.filter(id => id !== targetUser.id);
-                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
-                    
-                    return message.reply({ content: `🗑️ Removed <@${targetUser.id}> from co-owners.` });
-                }
-                else if (actionArg === 'list') {
-                    if (tempInfo.coOwners.length === 0) return message.reply({ content: 'ℹ️ There are no co-owners assigned to this room.' });
-                    const listTags = tempInfo.coOwners.map(id => `<@${id}>`).join(', ');
-                    return message.reply({ content: `⭐ **Co-owners:** ${listTags}` });
-                }
-                else if (actionArg === 'clear') {
-                    tempInfo.coOwners = [];
-                    await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { coOwners: tempInfo.coOwners });
-                    return message.reply({ content: '🧹 Co-owners list has been cleared.' });
-                }
-                else {
-                    return message.reply({ content: '❌ Usage: `.v cowner add @User/ID`, `.v cowner remove @User/ID`, `.v cowner list`, or `.v cowner clear`.' });
-                }
-            }
-
-            default:
-                return message.reply({ content: '❌ Unknown subcommand. Check your welcome message for a list of valid commands.' });
-        }
-    }
-});
-
-// 5. Bot Ready & Global Slash Command Registration
-client.once('clientReady', async () => {
-    console.log(`Logged in as ${client.user.tag} and fully operational!`);
-
-    const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
-    try {
-        console.log('Started refreshing global application (/) commands.');
-        
-        await rest.put(
-            Routes.applicationCommands(client.user.id),
-            { body: commands },
-        );
-        
-        console.log('Successfully reloaded global application (/) commands.');
-    } catch (error) {
-        console.error('Failed to register global slash commands:', error);
-    }
-});
-
-client.login(process.env.TOKEN);
+                    return message.reply({ content: `🚫 Black
