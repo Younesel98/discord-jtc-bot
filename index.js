@@ -387,10 +387,10 @@ client.once('clientReady', async () => {
     // Set Bot Presence Status
     client.user.setPresence({
         activities: [{ 
-            name: '/setjointocreate', 
-            type: ActivityType.Watching 
+            name: null , 
+            type: ActivityType.Streaming 
         }],
-        status: 'online',
+        status: 'idle',
     });
 
     // Verify stored trigger channels from persistent storage
