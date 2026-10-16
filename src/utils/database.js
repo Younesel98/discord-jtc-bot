@@ -4,10 +4,15 @@ const memoryDb = new Map();
 export async function getJoinToCreateConfig(client, guildId) {
     return memoryDb.get(`guild:${guildId}:jtc_config`) || {
         enabled: true, // Enabled by default for testing
-        triggerChannels: ['1559599810061926460'], // Replace with your actual copied ID
+        triggerChannels: ['1559599810061926460'], // Default fallback if unconfigured
         categoryId: null,
         channelNameTemplate: "{username}'s Vc"
     };
+}
+
+export async function setJoinToCreateConfig(client, guildId, config) {
+    memoryDb.set(`guild:${guildId}:jtc_config`, config);
+    return true;
 }
 
 export async function registerTemporaryChannel(client, guildId, channelId, ownerId, triggerChannelId) {
