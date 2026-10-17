@@ -239,13 +239,9 @@ client.on('messageCreate', async message => {
             case 'antiabuse': {
                 if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 tempInfo.antiAbuse = !tempInfo.antiAbuse;
-                
-                // Save the updated antiAbuse setting to persistent storage
                 await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { antiAbuse: tempInfo.antiAbuse });
-                
                 return message.reply({ content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}**.` });
-            }
-            }
+            } // <--- THIS CLOSING BRACE IS CRITICAL
 
             case 'owner': {
                 const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
