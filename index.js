@@ -342,10 +342,10 @@ client.on('messageCreate', async message => {
                 }
             }
 
-            case 'cowner': {
-                if (tempInfo.ownerId !== member.id) {
-                    return message.reply({ content: '❌ Only the primary room owner can manage co-owners.' });
-                }
+            case 'owner': {
+                const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
+                return message.reply({ content: `👑 The current owner of this room is **${ownerMember ? `<@${ownerMember.id}>` : 'Unknown'}**.` });
+            }
 
                 if (actionArg === 'add') {
                     const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
