@@ -1,4 +1,3 @@
-
 import { Client, GatewayIntentBits, Collection, REST, Routes, EmbedBuilder, ActivityType } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
@@ -221,8 +220,7 @@ client.on('messageCreate', async message => {
                 return message.reply({ content: '✅ Permitted all current members in your voice channel.' });
             }
 
-            case 'reject':
-            case 'kick': { // Keeps 'kick' as an alias if you still want it to work, or remove 'case kick:' if you only want 'reject'
+            case 'reject': {
                 if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), actionArg);
                 if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
@@ -241,7 +239,7 @@ client.on('messageCreate', async message => {
                 tempInfo.antiAbuse = !tempInfo.antiAbuse;
                 await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, tempInfo.ownerId, { antiAbuse: tempInfo.antiAbuse });
                 return message.reply({ content: `🛡️ Anti-Abuse protection is now **${tempInfo.antiAbuse ? 'ENABLED' : 'DISABLED'}**.` });
-            } // <--- THIS CLOSING BRACE IS CRITICAL
+            }
 
             case 'owner': {
                 const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
@@ -338,10 +336,10 @@ client.on('messageCreate', async message => {
                 }
             }
 
-            case 'owner': {
-                const ownerMember = await message.guild.members.fetch(tempInfo.ownerId).catch(() => null);
-                return message.reply({ content: `👑 The current owner of this room is **${ownerMember ? `<@${ownerMember.id}>` : 'Unknown'}**.` });
-            }
+            case 'cowner': {
+                if (tempInfo.ownerId !== member.id) {
+                    return message.reply({ content: '❌ Only the primary room owner can manage co-owners.' });
+                }
 
                 if (actionArg === 'add') {
                     const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), targetArg);
