@@ -236,7 +236,7 @@ client.on('messageCreate', async message => {
                 return message.reply({ content: `🚫 Rejected ${targetUser.user.tag} from your channel.` });
             }
 
-           case 'antiabuse': {
+            case 'antiabuse': {
                 if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 tempInfo.antiAbuse = !tempInfo.antiAbuse;
                 
