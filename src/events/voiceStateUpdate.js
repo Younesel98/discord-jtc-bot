@@ -147,6 +147,7 @@ export default {
         }
 
         // -------------------------------------------------------------
+        // -------------------------------------------------------------
         // SCENARIO 2: User joined an existing Temporary Room -> Anti-Abuse Check
         // -------------------------------------------------------------
         if (newState.channel && !triggerChannelIds.includes(newState.channel.id)) {
@@ -166,9 +167,6 @@ export default {
                     // Check room locked state (@everyone Connect denied)
                     const isLocked = everyoneOverwrite && everyoneOverwrite.deny.has(PermissionsBitField.Flags.Connect);
 
-                    // Check room hidden state (@everyone ViewChannel denied)
-                    const isHidden = everyoneOverwrite && everyoneOverwrite.deny.has(PermissionsBitField.Flags.ViewChannel);
-
                     // Check room limit state (channel is full)
                     const userLimit = newState.channel.userLimit;
                     const currentMembersCount = newState.channel.members.size;
@@ -178,9 +176,9 @@ export default {
                     const userOverwrite = newState.channel.permissionOverwrites.cache.get(member.id);
                     const hasExplicitPermit = userOverwrite && userOverwrite.allow.has(PermissionsBitField.Flags.Connect);
 
-                    // Disconnect IF: Blacklisted OR (Locked, Hidden, or Full AND user is not co-owner/permitted)
-                    if (isBlacklisted || ((isLocked || isHidden || isFull) && !isCoOwner && !hasExplicitPermit)) {
-                        const reason = isHidden ? 'hidden' : isLocked ? 'locked' : isFull ? 'full' : 'protected';
+                    // Disconnect ONLY IF: Blacklisted OR (Locked or Full AND user is not co-owner/permitted)
+                    if (isBlacklisted || ((isLocked || isFull) && !isCoOwner && !hasExplicitPermit)) {
+                        const reason = isLocked ? 'locked' : isFull ? 'full' : 'protected';
 
                         // Send alert message in the voice channel chat
                         const alertEmbed = new EmbedBuilder()
@@ -197,7 +195,6 @@ export default {
                 }
             }
         }
-
         // -------------------------------------------------------------
         // SCENARIO 3: User left a Temporary Room -> Delete if Empty
         // -------------------------------------------------------------
