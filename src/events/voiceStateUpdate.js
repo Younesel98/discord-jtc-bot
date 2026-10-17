@@ -110,7 +110,7 @@ export default {
                         },
                         { 
                             name: '🛡️ **Member Moderation**', 
-                            value: '• `.v kick @user` — Disconnect/Kick user\n• `.v bl add/remove/clear @user` — Blacklist management\n• `.v antiabuse` — Toggle anti-abuse protection', 
+                            value: '• `.v reject @user` — Disconnect/Kick user\n• `.v bl add/remove/clear @user` — Blacklist management\n• `.v antiabuse` — Toggle anti-abuse protection', 
                             inline: false 
                         },
                         { 
