@@ -221,18 +221,19 @@ client.on('messageCreate', async message => {
                 return message.reply({ content: '✅ Permitted all current members in your voice channel.' });
             }
 
-            case 'kick': {
+            case 'reject':
+            case 'kick': { // Keeps 'kick' as an alias if you still want it to work, or remove 'case kick:' if you only want 'reject'
                 if (!isOwnerOrCoOwner(member.id)) return message.reply({ content: '❌ Only the owner or co-owners can manage this room.' });
                 const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), actionArg);
                 if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
                 if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
                     return message.reply({ content: '❌ That user is not currently in your voice channel.' });
                 }
-                if (targetUser.id === member.id) return message.reply({ content: '❌ You cannot kick yourself.' });
+                if (targetUser.id === member.id) return message.reply({ content: '❌ You cannot reject yourself.' });
 
                 await targetUser.voice.disconnect();
                 await voiceChannel.permissionOverwrites.edit(targetUser, { Connect: false });
-                return message.reply({ content: `👢 Kicked ${targetUser.user.tag} from your channel.` });
+                return message.reply({ content: `🚫 Rejected ${targetUser.user.tag} from your channel.` });
             }
 
             case 'antiabuse': {
