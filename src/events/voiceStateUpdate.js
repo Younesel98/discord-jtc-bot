@@ -29,7 +29,7 @@ export default {
                 : `${member.user.username}'s VC`;
 
             try {
-                // 1. Start with parent category permissions
+                // 1. Inherit initial permissions directly from the parent category
                 let permissionOverwrites = [];
 
                 if (parentCategory) {
@@ -46,7 +46,7 @@ export default {
                     });
                 }
 
-                // 2. Add owner-specific permissions
+                // 2. Grant owner-specific management flags on top of category defaults
                 const ownerIndex = permissionOverwrites.findIndex(o => o.id === member.id);
                 const ownerFlags = [
                     PermissionsBitField.Flags.Connect,
@@ -68,27 +68,33 @@ export default {
                     });
                 }
 
-                // 3. Create the temporary voice channel
+                // 3. Create the temporary voice channel with limit reset to 0 (Unlimited)
                 const createdChannel = await guild.channels.create({
                     name: channelName,
                     type: 2, // GuildVoice
                     parent: parentCategory?.id,
+                    userLimit: 0, // Always starts with Unlimited slots
                     permissionOverwrites: permissionOverwrites
                 });
 
                 // Move user to the created channel
                 await member.voice.setChannel(createdChannel);
 
-                // Register channel in database
+                // Register channel in database with completely clean default settings
                 await registerTemporaryChannel(
                     client, 
                     guildId, 
                     createdChannel.id, 
                     member.id, 
-                    newState.channel.id
+                    newState.channel.id,
+                    {
+                        antiAbuse: false,
+                        blacklist: [],
+                        coOwners: []
+                    }
                 );
 
-                // 4. Send Comprehensive Styled Welcome / Command Guide Embed
+                // 4. Send Styled Welcome Embed
                 const welcomeEmbed = new EmbedBuilder()
                     .setColor('#2B2D31')
                     .setAuthor({ 
@@ -140,7 +146,6 @@ export default {
             }
         }
 
-   
         // -------------------------------------------------------------
         // SCENARIO 2: User joined an existing Temporary Room -> Anti-Abuse Check
         // -------------------------------------------------------------
