@@ -140,8 +140,7 @@ export default {
             }
         }
 
-        // -------------------------------------------------------------
-        // -------------------------------------------------------------
+   
         // -------------------------------------------------------------
         // SCENARIO 2: User joined an existing Temporary Room -> Anti-Abuse Check
         // -------------------------------------------------------------
@@ -156,9 +155,14 @@ export default {
                     const isCoOwner = tempInfo.coOwners?.includes(member.id);
                     const isBlacklisted = tempInfo.blacklist?.includes(member.id);
                     
-                    // Check room lock state (@everyone Connect denied)
-                    const everyoneOverwrite = newState.channel.permissionOverwrites.cache.get(newState.guild.roles.everyone.id);
+                    const everyoneRole = newState.guild.roles.everyone;
+                    const everyoneOverwrite = newState.channel.permissionOverwrites.cache.get(everyoneRole.id);
+
+                    // Check room locked state (@everyone Connect denied)
                     const isLocked = everyoneOverwrite && everyoneOverwrite.deny.has(PermissionsBitField.Flags.Connect);
+
+                    // Check room hidden state (@everyone ViewChannel denied)
+                    const isHidden = everyoneOverwrite && everyoneOverwrite.deny.has(PermissionsBitField.Flags.ViewChannel);
 
                     // Check room limit state (channel is full)
                     const userLimit = newState.channel.userLimit;
@@ -169,17 +173,15 @@ export default {
                     const userOverwrite = newState.channel.permissionOverwrites.cache.get(member.id);
                     const hasExplicitPermit = userOverwrite && userOverwrite.allow.has(PermissionsBitField.Flags.Connect);
 
-                    // Trigger Anti-Abuse IF:
-                    // 1. User is blacklisted
-                    // 2. Room is LOCKED and user is neither Co-Owner nor explicitly permitted
-                    // 3. Room is FULL (limit reached) and user is neither Co-Owner nor explicitly permitted
-                    if (isBlacklisted || ((isLocked || isFull) && !isCoOwner && !hasExplicitPermit)) {
-                        
+                    // Disconnect IF: Blacklisted OR (Locked, Hidden, or Full AND user is not co-owner/permitted)
+                    if (isBlacklisted || ((isLocked || isHidden || isFull) && !isCoOwner && !hasExplicitPermit)) {
+                        const reason = isHidden ? 'hidden' : isLocked ? 'locked' : isFull ? 'full' : 'protected';
+
                         // Send alert message in the voice channel chat
                         const alertEmbed = new EmbedBuilder()
                             .setColor('#ED4245')
                             .setTitle('🛡️ Anti-Abuse Triggered')
-                            .setDescription(`🚫 **${member.user.tag}** (<@${member.id}>) attempted to join your ${isLocked ? 'locked' : isFull ? 'full' : 'protected'} room but was blocked and disconnected.`)
+                            .setDescription(`🚫 **${member.user.tag}** (<@${member.id}>) attempted to join your **${reason}** room but was blocked and disconnected.`)
                             .setTimestamp();
 
                         await newState.channel.send({ embeds: [alertEmbed] }).catch(() => {});
