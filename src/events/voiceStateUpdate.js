@@ -139,10 +139,30 @@ export default {
                 console.error('Failed to create Join-to-Create channel:', error);
             }
         }
-        
 
         // -------------------------------------------------------------
-        // SCENARIO 2: User left a Temporary Room -> Delete if Empty
+        // SCENARIO 2: User joined an existing Temporary Room -> Anti-Abuse Check
+        // -------------------------------------------------------------
+        if (newState.channel && !triggerChannelIds.includes(newState.channel.id)) {
+            const tempInfo = await getTemporaryChannelInfo(client, guildId, newState.channel.id);
+            
+            if (tempInfo && tempInfo.antiAbuse) {
+                const member = newState.member;
+                const isOwner = tempInfo.ownerId === member.id;
+                const isCoOwner = tempInfo.coOwners?.includes(member.id);
+
+                // If Anti-Abuse is enabled and member is blacklisted or not owner/co-owner, disconnect them!
+                if (!isOwner && !isCoOwner) {
+                    const isBlacklisted = tempInfo.blacklist?.includes(member.id);
+                    if (isBlacklisted) {
+                        await member.voice.disconnect().catch(() => {});
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------
+        // SCENARIO 3: User left a Temporary Room -> Delete if Empty
         // -------------------------------------------------------------
         if (oldState.channel) {
             const tempInfo = await getTemporaryChannelInfo(client, guildId, oldState.channel.id);
@@ -153,19 +173,6 @@ export default {
                     await oldState.channel.delete().catch(err => {
                         console.error(`Failed to delete temporary channel ${oldState.channel.id}:`, err.message);
                     });
-                }
-            }
-        }
-        // -------------------------------------------------------------
-        // SCENARIO 3: User joined an Existing Temporary Room (Anti-Abuse Check)
-        // -------------------------------------------------------------
-        if (newState.channel && !triggerChannelIds.includes(newState.channel.id)) {
-            const tempInfo = await getTemporaryChannelInfo(client, guildId, newState.channel.id);
-            if (tempInfo && tempInfo.antiAbuse) {
-                const member = newState.member;
-                // If user is blacklisted, disconnect them immediately
-                if (tempInfo.blacklist && tempInfo.blacklist.includes(member.id)) {
-                    await member.voice.disconnect().catch(() => {});
                 }
             }
         }
