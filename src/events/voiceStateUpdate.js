@@ -110,7 +110,7 @@ export default {
                         },
                         { 
                             name: '🛡️ **Member Moderation**', 
-                            value: '• `.v reject @user` — Disconnect/Kick user\n• `.v bl add/remove/clear @user` — Blacklist management\n• `.v antiabuse` — Toggle anti-abuse protection', 
+                            value: '• `.v reject @user` — Disconnect/Reject user\n• `.v bl add/remove/clear @user` — Blacklist management\n• `.v antiabuse` — Toggle anti-abuse protection', 
                             inline: false 
                         },
                         { 
@@ -148,13 +148,18 @@ export default {
             
             if (tempInfo && tempInfo.antiAbuse) {
                 const member = newState.member;
-                const isOwner = tempInfo.ownerId === member.id;
-                const isCoOwner = tempInfo.coOwners?.includes(member.id);
-
-                // If Anti-Abuse is enabled and member is blacklisted or not owner/co-owner, disconnect them!
-                if (!isOwner && !isCoOwner) {
+                
+                // Never disconnect the primary owner
+                if (tempInfo.ownerId !== member.id) {
+                    const isCoOwner = tempInfo.coOwners?.includes(member.id);
                     const isBlacklisted = tempInfo.blacklist?.includes(member.id);
-                    if (isBlacklisted) {
+                    
+                    // Check if user has an explicit permission override to connect
+                    const overwrite = newState.channel.permissionOverwrites.cache.get(member.id);
+                    const hasExplicitPermit = overwrite && overwrite.allow.has(PermissionsBitField.Flags.Connect);
+
+                    // Disconnect if blacklisted, or if they lack co-owner status and explicit permit
+                    if (isBlacklisted || (!isCoOwner && !hasExplicitPermit)) {
                         await member.voice.disconnect().catch(() => {});
                     }
                 }
