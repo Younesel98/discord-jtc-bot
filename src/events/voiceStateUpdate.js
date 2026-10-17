@@ -141,6 +141,7 @@ export default {
         }
 
         // -------------------------------------------------------------
+        // -------------------------------------------------------------
         // SCENARIO 2: User joined an existing Temporary Room -> Anti-Abuse Check
         // -------------------------------------------------------------
         if (newState.channel && !triggerChannelIds.includes(newState.channel.id)) {
@@ -160,6 +161,16 @@ export default {
 
                     // Disconnect if blacklisted, or if they lack co-owner status and explicit permit
                     if (isBlacklisted || (!isCoOwner && !hasExplicitPermit)) {
+                        // 1. Send Alert Message in the channel before disconnecting
+                        const alertEmbed = new EmbedBuilder()
+                            .setColor('#ED4245')
+                            .setTitle('🛡️ Anti-Abuse Triggered')
+                            .setDescription(`🚫 **${member.user.tag}** (<@${member.id}>) attempted to join your room but was blocked and disconnected.`)
+                            .setTimestamp();
+
+                        await newState.channel.send({ embeds: [alertEmbed] }).catch(() => {});
+
+                        // 2. Disconnect the unauthorized user
                         await member.voice.disconnect().catch(() => {});
                     }
                 }
