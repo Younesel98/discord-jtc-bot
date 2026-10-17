@@ -139,6 +139,7 @@ export default {
                 console.error('Failed to create Join-to-Create channel:', error);
             }
         }
+        
 
         // -------------------------------------------------------------
         // SCENARIO 2: User left a Temporary Room -> Delete if Empty
@@ -152,6 +153,19 @@ export default {
                     await oldState.channel.delete().catch(err => {
                         console.error(`Failed to delete temporary channel ${oldState.channel.id}:`, err.message);
                     });
+                }
+            }
+        }
+        // -------------------------------------------------------------
+        // SCENARIO 3: User joined an Existing Temporary Room (Anti-Abuse Check)
+        // -------------------------------------------------------------
+        if (newState.channel && !triggerChannelIds.includes(newState.channel.id)) {
+            const tempInfo = await getTemporaryChannelInfo(client, guildId, newState.channel.id);
+            if (tempInfo && tempInfo.antiAbuse) {
+                const member = newState.member;
+                // If user is blacklisted, disconnect them immediately
+                if (tempInfo.blacklist && tempInfo.blacklist.includes(member.id)) {
+                    await member.voice.disconnect().catch(() => {});
                 }
             }
         }
