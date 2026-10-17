@@ -4,7 +4,7 @@ import {
     registerTemporaryChannel, 
     unregisterTemporaryChannel 
 } from '../utils/database.js';
-import { PermissionsBitField } from 'discord.js';
+import { PermissionsBitField, EmbedBuilder } from 'discord.js';
 
 export default {
     name: 'voiceStateUpdate',
@@ -88,6 +88,30 @@ export default {
                     member.id, 
                     newState.channel.id
                 );
+
+                // 4. Send Welcome / Command Guide Message in the Voice Channel Chat
+                const welcomeEmbed = new EmbedBuilder()
+                    .setColor('#5865F2')
+                    .setAuthor({ name: `${member.user.username}'s Control Panel`, iconURL: member.user.displayAvatarURL({ dynamic: true }) })
+                    .setTitle('🎛️ Temporary Voice Channel Controls')
+                    .setDescription(`Welcome to your temporary room! Use the **.v** commands below in this chat to manage your channel:`)
+                    .addFields(
+                        { name: '🔒 Lock / Unlock', value: '`.v lock` / `.v unlock`', inline: true },
+                        { name: '👁️ Hide / Unhide', value: '`.v hide` / `.v unhide`', inline: true },
+                        { name: '👥 User Limit', value: '`.v limit <number>`', inline: true },
+                        { name: '💬 Channel Status', value: '`.v status <text>`', inline: true },
+                        { name: '✏️ Rename Room', value: '`.v name <new name>`', inline: true },
+                        { name: '👑 Claim Room', value: '`.v claim`', inline: true },
+                        { name: '⭐ Co-Owners', value: '`.v cowner add @user`', inline: true },
+                        { name: '🚫 Blacklist', value: '`.v bl add @user`', inline: true }
+                    )
+                    .setFooter({ text: 'This channel will automatically delete when everyone leaves.' })
+                    .setTimestamp();
+
+                await createdChannel.send({
+                    content: `<@${member.id}>`,
+                    embeds: [welcomeEmbed]
+                });
 
             } catch (error) {
                 console.error('Failed to create Join-to-Create channel:', error);
