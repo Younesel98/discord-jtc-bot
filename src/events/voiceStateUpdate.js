@@ -24,9 +24,10 @@ export default {
             const guild = newState.guild;
             const parentCategory = newState.channel.parent;
 
+            const ownerDisplayName = member.displayName;
             const channelName = config.channelNameTemplate
-                ? config.channelNameTemplate.replace('{username}', member.user.username)
-                : `${member.user.username}'s VC`;
+                ? config.channelNameTemplate.replace('{username}', ownerDisplayName)
+                : `${ownerDisplayName}'s VC`;
 
             try {
                 // 1. Inherit initial permissions directly from the parent category
