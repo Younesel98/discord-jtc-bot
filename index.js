@@ -262,18 +262,44 @@ client.on('messageCreate', async message => {
                 return message.reply({ content: `👑 <@${member.id}>, you have successfully **claimed** ownership of this voice channel!` });
             }
 
-            case 'transfer': {
+           case 'transfer': {
                 if (tempInfo.ownerId !== member.id) {
                     return message.reply({ content: '❌ Only the primary room owner can transfer ownership.' });
                 }
+
                 const targetUser = await fetchTargetMember(message.guild, message.mentions.users.first(), actionArg);
-                if (!targetUser) return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
-                if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
-                    return message.reply({ content: '❌ That user must be in your voice channel.' });
+                if (!targetUser) {
+                    return message.reply({ content: '❌ Please mention a user or provide a valid user ID.' });
                 }
 
+                if (!targetUser.voice.channel || targetUser.voice.channel.id !== voiceChannel.id) {
+                    return message.reply({ content: '❌ That user must be in your voice channel to receive ownership.' });
+                }
+
+                if (targetUser.id === member.id) {
+                    return message.reply({ content: '❌ You are already the owner of this room.' });
+                }
+
+                // 1. Update database record with new owner ID
                 tempInfo.ownerId = targetUser.id;
-                return message.reply({ content: `👑 Ownership has been successfully transferred to <@${targetUser.id}>!` });
+                await updateTemporaryChannelSettings(client, message.guild.id, voiceChannel.id, targetUser.id, {
+                    ownerId: targetUser.id
+                });
+
+                // 2. Grant Discord management permissions to the new owner
+                await voiceChannel.permissionOverwrites.edit(targetUser.id, {
+                    Connect: true,
+                    ManageChannels: true,
+                    MuteMembers: true,
+                    DeafenMembers: true,
+                    MoveMembers: true,
+                    ViewChannel: true
+                });
+
+                // 3. Remove old owner's explicit management permissions (revert to default)
+                await voiceChannel.permissionOverwrites.delete(member.id).catch(() => {});
+
+                return message.reply({ content: `👑 Room ownership has been successfully transferred to <@${targetUser.id}>!` });
             }
 
             case 'reset': {
