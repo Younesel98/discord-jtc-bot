@@ -15,13 +15,19 @@ export default {
         .addStringOption(option =>
             option
                 .setName('content')
-                .setDescription('The text or content to send')
+                .setDescription('The text content (supports Markdown headers like # text)')
                 .setRequired(true)
+        )
+        .addStringOption(option =>
+            option
+                .setName('title')
+                .setDescription('Optional bold title at the top of the embed')
+                .setRequired(false)
         )
         .addBooleanOption(option =>
             option
                 .setName('designed')
-                .setDescription('Set to true to format the message as a designed embed with a sidebar stripe')
+                .setDescription('Set to true to format as a designed embed with a sidebar stripe')
                 .setRequired(false)
         ),
 
@@ -35,19 +41,33 @@ export default {
 
         const targetChannel = interaction.options.getChannel('channel');
         const contentText = interaction.options.getString('content');
+        const titleText = interaction.options.getString('title');
         const isDesigned = interaction.options.getBoolean('designed') ?? false;
 
         try {
             if (isDesigned) {
-                // Creates a clean embed style matching the requested border stripe layout
                 const designedEmbed = new EmbedBuilder()
-                    .setColor('#2B2D31') // Dark neutral color matching Discord's dark theme panel
+                    .setColor('#2B2D31')
                     .setDescription(contentText);
 
-                await targetChannel.send({ embeds: [designedEmbed] });
+                if (titleText) {
+                    designedEmbed.setTitle(titleText);
+                }
+
+                await targetChannel.send({ 
+                    embeds: [designedEmbed],
+                    allowedMentions: { parse: ['everyone', 'roles', 'users'] }
+                });
             } else {
-                // Sends as regular plain text message
-                await targetChannel.send({ content: contentText });
+                let fullMessage = contentText;
+                if (titleText) {
+                    fullMessage = `**${titleText}**\n${contentText}`;
+                }
+
+                await targetChannel.send({ 
+                    content: fullMessage,
+                    allowedMentions: { parse: ['everyone', 'roles', 'users'] }
+                });
             }
 
             return interaction.reply({
