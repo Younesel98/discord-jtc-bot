@@ -1,43 +1,55 @@
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, EmbedBuilder } from 'discord.js';
 
 export default {
     data: new SlashCommandBuilder()
         .setName('mssg')
-        .setDescription('Send a custom message to a specified channel (Admin only).')
-        // Restrict execution to server Administrators by default
+        .setDescription('Send a custom message or designed embed to a channel (Admin only).')
         .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
         .addChannelOption(option =>
             option
                 .setName('channel')
                 .setDescription('The channel where the message will be sent')
                 .setRequired(true)
-                // Restrict selection to text or voice channels with chat
                 .addChannelTypes(ChannelType.GuildText, ChannelType.GuildVoice, ChannelType.GuildAnnouncement)
         )
         .addStringOption(option =>
             option
                 .setName('content')
-                .setDescription('The message text to send')
+                .setDescription('The text or content to send')
                 .setRequired(true)
+        )
+        .addBooleanOption(option =>
+            option
+                .setName('designed')
+                .setDescription('Set to true to format the message as a designed embed with a sidebar stripe')
+                .setRequired(false)
         ),
 
     async execute(interaction) {
-        // Double-check Administrator permissions for safety
         if (!interaction.member.permissions.has(PermissionFlagsBits.Administrator)) {
             return interaction.reply({
                 content: '❌ You need Administrator permissions to use this command.',
-                flags: 64 // Ephemeral message (only visible to the command user)
+                flags: 64
             });
         }
 
         const targetChannel = interaction.options.getChannel('channel');
-        const messageContent = interaction.options.getString('content');
+        const contentText = interaction.options.getString('content');
+        const isDesigned = interaction.options.getBoolean('designed') ?? false;
 
         try {
-            // Send the message to the requested channel
-            await targetChannel.send({ content: messageContent });
+            if (isDesigned) {
+                // Creates a clean embed style matching the requested border stripe layout
+                const designedEmbed = new EmbedBuilder()
+                    .setColor('#2B2D31') // Dark neutral color matching Discord's dark theme panel
+                    .setDescription(contentText);
 
-            // Confirm sending to the admin executing the command
+                await targetChannel.send({ embeds: [designedEmbed] });
+            } else {
+                // Sends as regular plain text message
+                await targetChannel.send({ content: contentText });
+            }
+
             return interaction.reply({
                 content: `✅ Message successfully sent to ${targetChannel}!`,
                 flags: 64
@@ -45,7 +57,7 @@ export default {
         } catch (error) {
             console.error('Failed to send message via /mssg:', error);
             return interaction.reply({
-                content: '❌ Failed to send message. Make sure I have permission to view and send messages in that channel.',
+                content: '❌ Failed to send message. Check bot permissions in that channel.',
                 flags: 64
             });
         }
