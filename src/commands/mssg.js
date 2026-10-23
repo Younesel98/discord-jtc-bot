@@ -45,16 +45,32 @@ export default {
         const isDesigned = interaction.options.getBoolean('designed') ?? false;
 
         try {
+            // Check if @everyone or @here is included in the text
+            const containsEveryone = contentText.includes('@everyone');
+            const containsHere = contentText.includes('@here');
+
+            // Build outer content ping string if present
+            let outerContent = '';
+            if (containsEveryone) outerContent += '@everyone ';
+            if (containsHere) outerContent += '@here ';
+
             if (isDesigned) {
+                // Remove @everyone/@here from description so it doesn't duplicate
+                let cleanEmbedText = contentText
+                    .replace(/@everyone/g, '')
+                    .replace(/@here/g, '')
+                    .trim();
+
                 const designedEmbed = new EmbedBuilder()
                     .setColor('#2B2D31')
-                    .setDescription(contentText);
+                    .setDescription(cleanEmbedText || contentText);
 
                 if (titleText) {
                     designedEmbed.setTitle(titleText);
                 }
 
                 await targetChannel.send({ 
+                    content: outerContent.trim() || undefined,
                     embeds: [designedEmbed],
                     allowedMentions: { parse: ['everyone', 'roles', 'users'] }
                 });
