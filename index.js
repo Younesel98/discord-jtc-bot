@@ -3,19 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { getTemporaryChannelInfo, updateTemporaryChannelSettings, getGuildConfig, filePath } from './src/utils/database.js';
-// -----------------------------------------------------
-import http from 'http';
-// Keep-alive web server for Render
-const server = http.createServer((req, res) => {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('Bot is active!\n');
-});
 
-const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => {
-    console.log(`Keep-alive server listening on port ${PORT}`);
-});
-// -----------------------------------------------------
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
