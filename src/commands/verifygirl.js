@@ -14,20 +14,18 @@ export default {
     async execute(interaction) {
         const input = interaction.options.getString('user');
         
-        // Extracts numbers whether you tag or paste an ID
         const userId = input.replace(/\D/g, '');
         const targetMember = await interaction.guild.members.fetch(userId).catch(() => null);
         
         const VERIFIED_ROLE_ID = '771838689416314880';
         const UNVERIFIED_ROLE_ID = '1384479870309896202';
-        const GIRL_ROLE_ID = '771838806390210641'; 
+        const GIRL_ROLE_ID = 'Y771838806390210641'; 
         const LOG_CHANNEL_ID = '772513872274915328';
 
         if (!targetMember) {
-            return interaction.reply({ content: `❌ Could not find a user with input: \`${input}\``, ephemeral: true });
+            return interaction.reply({ content: `❌ Could not find a member with input: \`${input}\``, ephemeral: true });
         }
 
-        // Check if the target user has Administrator permissions
         if (targetMember.permissions.has(PermissionFlagsBits.Administrator)) {
             return interaction.reply({ content: `❌ You cannot verify an administrator!`, ephemeral: true });
         }
@@ -35,28 +33,33 @@ export default {
         const isAlreadyVerified = targetMember.roles.cache.has(VERIFIED_ROLE_ID);
         const hasGirlRole = targetMember.roles.cache.has(GIRL_ROLE_ID);
 
-        // If they already have both roles, block with an error
         if (isAlreadyVerified && hasGirlRole) {
-            return interaction.reply({ content: `❌ **${targetMember.user.tag}** is already verified and already has the Girl role!`, ephemeral: true });
+            return interaction.reply({ 
+                content: `⚠️ ${targetMember.user} already has both <@&${VERIFIED_ROLE_ID}> and <@&${GIRL_ROLE_ID}>!`, 
+                ephemeral: true 
+            });
         }
 
         try {
             if (isAlreadyVerified) {
-                // If they are already verified, just add the Girl role
                 await targetMember.roles.add(GIRL_ROLE_ID);
                 await targetMember.roles.remove(UNVERIFIED_ROLE_ID).catch(() => {});
                 
-                await interaction.reply({ content: `✅ **${targetMember.user.tag}** was already verified. Successfully added the Girl role!`, ephemeral: true });
+                await interaction.reply({ 
+                    content: `✨ Added <@&${GIRL_ROLE_ID}> to ${targetMember.user} (User was already verified with <@&${VERIFIED_ROLE_ID}>).`, 
+                    ephemeral: true 
+                });
             } else {
-                // If not verified yet, add both Verified and Girl roles, and remove Unverified
                 await targetMember.roles.add([VERIFIED_ROLE_ID, GIRL_ROLE_ID]);
                 await targetMember.roles.remove(UNVERIFIED_ROLE_ID).catch(() => {});
                 
-                await interaction.reply({ content: `✅ Successfully verified ${targetMember.user.tag} and assigned the Girl role!`, ephemeral: true });
+                await interaction.reply({ 
+                    content: `✨ **Verification Complete**\nGranted <@&${VERIFIED_ROLE_ID}> and <@&${GIRL_ROLE_ID}> to ${targetMember.user}.`, 
+                    ephemeral: true 
+                });
 
-                // Send DM to the newly verified user
                 const dmEmbed = new EmbedBuilder()
-                    .setColor(0x57f287)
+                    .setColor(0xff73fa)
                     .setTitle('✨ Verification Successful!')
                     .setDescription(`You have been successfully verified in **${interaction.guild.name}**.`)
                     .addFields(
@@ -68,24 +71,23 @@ export default {
                     .setTimestamp();
 
                 await targetMember.send({ embeds: [dmEmbed] }).catch(() => {
-                    interaction.followUp({ content: `⚠️ Warning: Could not send DM to user (DMs disabled).`, ephemeral: true });
+                    interaction.followUp({ content: `⚠️ Warning: Could not send DM to ${targetMember.user} (DMs disabled).`, ephemeral: true });
                 });
             }
         } catch (error) {
             console.error('Failed to update roles:', error);
-            return interaction.reply({ content: `❌ Failed to update roles. Check my permissions and role hierarchy.`, ephemeral: true });
+            return interaction.reply({ content: `❌ Failed to update roles. Check role hierarchy and permissions.`, ephemeral: true });
         }
 
-        // Send log message to Admin Log Channel
         const logChannel = interaction.guild.channels.cache.get(LOG_CHANNEL_ID);
         if (logChannel) {
             const logEmbed = new EmbedBuilder()
-                .setTitle('🛡️ Member Verified (Girl) Log')
+                .setTitle('🛡️ Member Verification (Girl) Log')
                 .setColor(0xff73fa)
                 .addFields(
                     { name: 'Verified User', value: `${targetMember.user} (\`${targetMember.user.id}\`)`, inline: true },
                     { name: 'Admin', value: `${interaction.user} (\`${interaction.user.id}\`)`, inline: true },
-                    { name: 'Action Type', value: isAlreadyVerified ? 'Added Girl Role to Existing Verified User' : 'Full Verification + Girl Role', inline: true }
+                    { name: 'Roles Added', value: isAlreadyVerified ? `<@&${GIRL_ROLE_ID}>` : `<@&${VERIFIED_ROLE_ID}>, <@&${GIRL_ROLE_ID}>`, inline: true }
                 )
                 .setTimestamp();
 
