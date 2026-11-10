@@ -19,7 +19,7 @@ export default {
         
         const VERIFIED_ROLE_ID = '771838689416314880';
         const UNVERIFIED_ROLE_ID = '1384479870309896202';
-        const GIRL_ROLE_ID = 'Y771838806390210641'; 
+        const GIRL_ROLE_ID = '771838806390210641'; 
         const LOG_CHANNEL_ID = '772513872274915328';
 
         if (!targetMember) {
