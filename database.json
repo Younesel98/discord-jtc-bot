@@ -1,4 +1,13 @@
 {
-  "guilds": {},
+  "guilds": {
+    "771774616200282212": {
+      "enabled": true,
+      "triggerChannels": [
+        "1559599810061926460"
+      ],
+      "categoryId": "1344260014889504798",
+      "channelNameTemplate": "{username}'s VC"
+    }
+  },
   "temporaryChannels": {}
 }
