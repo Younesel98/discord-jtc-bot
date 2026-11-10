@@ -78,4 +78,4 @@ export default {
             await logChannel.send({ embeds: [logEmbed] });
         }
     }
-};s
+}
