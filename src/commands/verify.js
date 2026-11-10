@@ -23,6 +23,16 @@ export default {
             return interaction.reply({ content: '❌ Could not find that user in this server.', ephemeral: true });
         }
 
+        // Check if the user is already verified
+        if (targetMember.roles.cache.has(VERIFIED_ROLE_ID)) {
+            return interaction.reply({ content: `❌ **${targetUser.tag}** is already verified!`, ephemeral: true });
+        }
+
+        // Check if the target user has Administrator permissions
+        if (targetMember.permissions.has(PermissionFlagsBits.Administrator)) {
+            return interaction.reply({ content: `❌ You cannot verify an administrator!`, ephemeral: true });
+        }
+
         // Role Swap: Add Verified and Remove Unverified
         try {
             await targetMember.roles.add(VERIFIED_ROLE_ID);
@@ -35,11 +45,17 @@ export default {
         // Acknowledge interaction to admin
         await interaction.reply({ content: `✅ Successfully verified ${targetUser.tag}!`, ephemeral: true });
 
-        // Send DM to the verified user
+        // Clean, professional DM Embed
         const dmEmbed = new EmbedBuilder()
-            .setTitle('🎉 You have been verified!')
-            .setDescription(`You were verified in **${interaction.guild.name}** by Administrator **${interaction.user.tag}**.`)
-            .setColor(0x2b2d31)
+            .setColor(0x57f287) // Soft success green
+            .setTitle('✨ Verification Successful!')
+            .setDescription(`You have been successfully verified in **${interaction.guild.name}**.`)
+            .addFields(
+                { name: 'Verified By', value: `${interaction.user.tag}`, inline: true },
+                { name: 'Server', value: `${interaction.guild.name}`, inline: true }
+            )
+            .setThumbnail(interaction.guild.iconURL({ dynamic: true }))
+            .setFooter({ text: 'Welcome to the community!' })
             .setTimestamp();
 
         await targetUser.send({ embeds: [dmEmbed] }).catch(() => {
