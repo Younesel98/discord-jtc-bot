@@ -3,8 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 // Uses Railway's persistent volume (/data) if available, or current folder locally
-const DATA_DIR = path.join(process.cwd(), 'data');
-if (!fs.existsSync(DATA_DIR)) { fs.mkdirSync(DATA_DIR, { recursive: true }); }
+const DATA_DIR = fs.existsSync('/data') ? '/data' : './';
 const filePath = path.join(DATA_DIR, 'database.json');
 
 // Ensure directory exists
