@@ -23,7 +23,7 @@ export default {
                 },
                 {
                     name: '✉️ `/mssg`',
-                    value: 'Sends a custom message or direct message through the bot.',
+                    value: 'Sends an announcement or embed to a channel.',
                     inline: false
                 },
                 {
@@ -32,8 +32,13 @@ export default {
                     inline: false
                 },
                 {
-                    name: '🔇 `/jointocreate reset`',
+                    name: '🔇 `/setjointocreate reset`',
                     value: 'Resets and removes the Join-to-Create voice channel configuration.',
+                    inline: false
+                },
+                {
+                    name: '🎙️ Voice controls',
+                    value: 'Join a temporary room and open its chat for buttons. Use `.v help` for text commands. Owners and co-owners can repost the controls with `.v panel`.',
                     inline: false
                 },
                 {

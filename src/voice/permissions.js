@@ -1,0 +1,123 @@
+import { OverwriteType, PermissionOverwrites } from 'discord.js';
+
+const ownerGrants = {
+    ViewChannel: true, Connect: true, ManageChannels: true,
+    MuteMembers: true, DeafenMembers: true, MoveMembers: true
+};
+
+function permissionValue(overwrite, flag) {
+    if (overwrite?.deny.has(flag, false)) return false;
+    if (overwrite?.allow.has(flag, false)) return true;
+    return null;
+}
+
+function categoryValue(channel, id, flag) {
+    return permissionValue(channel.parent?.permissionOverwrites.cache.get(id), flag);
+}
+
+// Work on a copy. Discord caches immutable bitfields, including for uncached members.
+export function setPermissions(overwrites, id, changes, type = OverwriteType.Member) {
+    const { allow, deny } = PermissionOverwrites.resolveOverwriteOptions(changes, overwrites.get(id));
+    if (!allow.bitfield && !deny.bitfield) {
+        overwrites.delete(id);
+    } else {
+        overwrites.set(id, { id, type, allow, deny });
+    }
+}
+
+export function initialPermissions(parent, ownerId, blacklist = []) {
+    const overwrites = new Map(parent?.permissionOverwrites.cache);
+    setPermissions(overwrites, ownerId, ownerGrants);
+    for (const id of blacklist) {
+        if (id !== ownerId) setPermissions(overwrites, id, { Connect: false });
+    }
+    return [...overwrites.values()];
+}
+
+// A role's explicit allow takes precedence over an @everyone deny. Temporarily
+// suspend inherited allows for this flag, leaving member permits and staff alone.
+export function changeAccess(channel, room, flag, restrict) {
+    const { guild } = channel;
+    const overwrites = new Map(channel.permissionOverwrites.cache);
+    const restrictions = { ...room.restrictions };
+    const affected = restrictions[flag] ?? { roles: [] };
+    const everyone = guild.roles.everyone.id;
+    const value = restrict ? false : categoryValue(channel, everyone, flag);
+    setPermissions(overwrites, everyone, { [flag]: value }, OverwriteType.Role);
+
+    if (restrict) {
+        for (const rule of channel.permissionOverwrites.cache.values()) {
+            if (rule.type !== OverwriteType.Role || rule.id === everyone) continue;
+            if (!rule.allow.has(flag, false) || categoryValue(channel, rule.id, flag) !== true) continue;
+            const role = guild.roles.cache.get(rule.id);
+            if (role?.permissions.has('ManageChannels') || role?.tags?.botId === guild.client.user.id) continue;
+            setPermissions(overwrites, rule.id, { [flag]: null }, OverwriteType.Role);
+            if (!affected.roles.includes(rule.id)) affected.roles.push(rule.id);
+        }
+        // Keep the bot able to receive commands and undo the change.
+        const me = guild.members.me;
+        const permissions = me && channel.permissionsFor(me);
+        if (permissions?.has(flag) && !permissions.has('Administrator') &&
+            permissionValue(overwrites.get(me.id), flag) === null) {
+            setPermissions(overwrites, me.id, { [flag]: true });
+            affected.botId = me.id;
+        }
+        restrictions[flag] = affected;
+    } else {
+        for (const id of affected.roles) {
+            if (permissionValue(overwrites.get(id), flag) !== null) continue;
+            setPermissions(overwrites, id, { [flag]: categoryValue(channel, id, flag) }, OverwriteType.Role);
+        }
+        if (affected.botId && permissionValue(overwrites.get(affected.botId), flag) === true) {
+            setPermissions(overwrites, affected.botId, { [flag]: categoryValue(channel, affected.botId, flag) });
+        }
+        delete restrictions[flag];
+    }
+    return { overwrites: [...overwrites.values()], settings: { restrictions } };
+}
+
+export function changeOwner(channel, previousId, nextId) {
+    const overwrites = new Map(channel.permissionOverwrites.cache);
+    const restore = {};
+    for (const flag of Object.keys(ownerGrants)) {
+        restore[flag] = categoryValue(channel, previousId, flag);
+    }
+    setPermissions(overwrites, previousId, restore);
+    setPermissions(overwrites, nextId, ownerGrants);
+    return [...overwrites.values()];
+}
+
+// Record the original Connect setting only once. Clearing a ban must leave
+// unrelated overwrites (including category restrictions) intact.
+export function changeBlacklist(channel, room, action, targetId) {
+    const overwrites = new Map(channel.permissionOverwrites.cache);
+    const blacklist = new Set(room.blacklist);
+    const previous = { ...room.blacklistConnect };
+    if (action === 'add') {
+        if (!blacklist.has(targetId)) {
+            previous[targetId] = permissionValue(overwrites.get(targetId), 'Connect');
+        }
+        blacklist.add(targetId);
+        setPermissions(overwrites, targetId, { Connect: false });
+    } else {
+        const ids = action === 'clear' ? [...blacklist] : [targetId];
+        for (const id of ids) {
+            if (!blacklist.delete(id)) continue;
+            // Legacy records have no saved Connect setting.
+            const connect = Object.hasOwn(previous, id) ? previous[id] : categoryValue(channel, id, 'Connect');
+            setPermissions(overwrites, id, { Connect: connect });
+            delete previous[id];
+        }
+    }
+    return {
+        overwrites: [...overwrites.values()],
+        settings: { blacklist: [...blacklist], blacklistConnect: previous }
+    };
+}
+
+export function roomLocked(channel, room) {
+    const everyoneId = channel.guild.roles.everyone.id;
+    const denied = permissionValue(channel.permissionOverwrites.cache.get(everyoneId), 'Connect') === false;
+    // A category can deny @everyone but still allow a verified role to join.
+    return denied && (Boolean(room.restrictions?.Connect) || categoryValue(channel, everyoneId, 'Connect') !== false);
+}

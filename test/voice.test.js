@@ -1,0 +1,357 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Client, Guild, MessageFlags, PermissionFlagsBits as Flags } from 'discord.js';
+
+const directory = mkdtempSync(join(tmpdir(), 'jtc-tests-'));
+process.env.BOT_DATA_DIR = directory;
+after(() => rmSync(directory, { recursive: true, force: true }));
+
+const db = await import('../src/utils/database.js');
+const { default: voice } = await import('../src/events/voiceStateUpdate.js');
+const { handleVoiceInteraction, handleVoiceMessage } = await import('../src/voice/handlers.js');
+
+const server = '100000000000000001';
+const category = '100000000000000002';
+const trigger = '100000000000000003';
+const roomId = '100000000000000004';
+const role = '100000000000000005';
+const bot = '100000000000000006';
+const ids = ['200000000000000001', '200000000000000002', '200000000000000003'];
+const categoryRules = [
+    { id: server, type: 0, allow: '0', deny: String(Flags.Connect | Flags.ViewChannel) },
+    { id: role, type: 0, allow: String(Flags.Connect | Flags.ViewChannel), deny: '0' },
+    { id: ids[0], type: 1, allow: '0', deny: String(Flags.SendMessages | Flags.MoveMembers) }
+];
+
+// Real Discord.js guild, channel, member, voice state, overwrite and message
+// serialization. Replace network I/O and simulate the corresponding gateway events.
+async function fixture(t) {
+    const client = new Client({ intents: [] });
+    t.after(() => client.destroy());
+    const guild = new Guild(client, {
+        id: server, name: 'Test guild',
+        roles: [{ id: server, name: '@everyone', permissions: '0' }, { id: role, name: 'Verified', permissions: '0' }],
+        channels: [
+            { id: category, type: 4, name: 'Rooms', permission_overwrites: categoryRules },
+            { id: trigger, type: 2, name: 'Join', parent_id: category }
+        ],
+        members: [...ids, bot].map((id, i) => ({
+            user: { id, username: 'member' + i, discriminator: '0', bot: id === bot },
+            roles: [role], joined_at: new Date().toISOString()
+        })),
+        voice_states: ids.map(user_id => ({ user_id, channel_id: trigger }))
+    });
+    client.guilds.cache.set(server, guild);
+    client.user = guild.members.cache.get(bot).user;
+    const [owner, guest, third] = [...guild.members.cache.values()];
+    const messages = [];
+    const getRoom = () => db.getTemporaryChannelInfo(client, server, roomId);
+    let data;
+    const requests = [];
+    client.rest.request = async ({ fullRoute, method, body }) => {
+        requests.push({ fullRoute, method, body });
+        if (method === 'POST' && fullRoute === `/guilds/${server}/channels`) {
+            data = { ...body, id: roomId, guild_id: server };
+            return data;
+        }
+        if (method === 'POST' && fullRoute === `/channels/${roomId}/messages`) {
+            messages.push(body);
+            return { id: '30000000000000000' + messages.length, channel_id: roomId, ...JSON.parse(JSON.stringify(body)) };
+        }
+        if (method === 'PATCH' && fullRoute === `/channels/${roomId}`) {
+            data = { ...data, ...JSON.parse(JSON.stringify(body)) };
+            return data;
+        }
+        if (method === 'PUT' && fullRoute.endsWith('/voice-status')) return;
+        if (method === 'DELETE' && fullRoute === `/channels/${roomId}`) return;
+        throw new Error(`Unexpected REST request ${method} ${fullRoute}`);
+    };
+    guild.members.edit = async (id, { channel }) => {
+        if (channel) assert.equal((await getRoom()).ownerId, id);
+        guild.voiceStates.cache.get(id).channelId = channel?.id ?? null;
+    };
+    await db.setJoinToCreateConfig(client, server, { enabled: true, triggerChannels: [trigger] });
+    await voice.execute({ channel: null }, owner.voice, client);
+    const channel = guild.channels.cache.get(roomId);
+    assert.equal(owner.voice.channelId, roomId);
+    assert.equal(messages.length, 1);
+    guest.voice.channelId = third.voice.channelId = roomId;
+    const overwrite = id => channel.permissionOverwrites.cache.get(id);
+    return { owner, guest, third, guild, channel, overwrite, client, messages, requests, getRoom };
+}
+
+function text(member, content) {
+    return handleVoiceMessage({ member, guild: member.guild, author: member.user, content, reply: payload => payload });
+}
+
+async function interact(member, action, kind = 'button', input = '', channelId = roomId) {
+    const response = {};
+    await handleVoiceInteraction({
+        guild: member.guild, member, channelId, customId: `vc:${roomId}:${action}`,
+        isButton: () => kind === 'button',
+        isModalSubmit: () => kind === 'modal',
+        isUserSelectMenu: () => kind === 'picker',
+        fields: { getTextInputValue: () => input }, values: [input],
+        showModal: modal => { response.modal = modal.toJSON(); },
+        reply: payload => Object.assign(response, JSON.parse(JSON.stringify(payload))),
+        deferReply: payload => Object.assign(response, payload),
+        deferUpdate: () => { response.updated = true; },
+        update: payload => Object.assign(response, payload),
+        editReply: payload => Object.assign(response, JSON.parse(JSON.stringify(payload)))
+    });
+    return response;
+}
+
+test('join posts a usable five-row panel, .v commands remain available and can repost it', async t => {
+    const { owner, guest, messages } = await fixture(t);
+    const rows = messages[0].components;
+    assert.equal(rows.length, 5);
+    assert.ok(rows.every(row => row.components.length <= 5));
+    const controls = rows.flatMap(row => row.components.map(button => button.custom_id));
+    assert.equal(new Set(controls).size, 17);
+    assert.ok(controls.every(id => id.startsWith(`vc:${roomId}:`)));
+    assert.match((await text(guest, '.v help')).embeds[0].toJSON().title, /Voice commands/);
+    assert.match((await text(guest, '.v owner')).content, new RegExp(owner.id));
+    assert.ok((await text(guest, '.v stats')).embeds[0].toJSON().fields.length);
+    await text(guest, '.v panel');
+    assert.equal(messages.length, 1);
+    assert.match((await text(owner, '.v panel')).content, /Posted/);
+    assert.deepEqual(messages[1].components, rows);
+});
+
+test('claim persists, restores former owner permissions and serializes competing claims', async t => {
+    const { owner, guest, third, getRoom, overwrite } = await fixture(t);
+    assert.match((await interact(guest, 'claim')).content, /still in/);
+    owner.voice.channelId = null;
+    const [first, second] = await Promise.all([text(guest, '.v claim'), interact(third, 'claim')]);
+    assert.match(first.content, /claimed/);
+    assert.match(second.content, /still in/);
+    assert.equal((await getRoom()).ownerId, guest.id);
+    assert.ok(overwrite(guest.id).allow.has(['ManageChannels', 'ViewChannel']));
+    assert.equal(overwrite(owner.id).allow.bitfield, 0n);
+    assert.ok(overwrite(owner.id).deny.has(['SendMessages', 'MoveMembers']));
+    assert.match((await text(guest, '.v lock')).content, /locked/);
+    owner.voice.channelId = roomId;
+    assert.match((await interact(owner, 'unlock')).content, /Only the owner/);
+    assert.ok((await getRoom()).restrictions.Connect);
+});
+
+test('lock and hide work with category role grants and preserve bot access', async t => {
+    const { owner, guest, third, channel, guild, overwrite } = await fixture(t);
+    const can = (who, flag) => channel.permissionsFor(who).has(flag);
+    assert.ok(can(guest, 'Connect'));
+    await text(owner, '.v permit ' + third.id);
+    await interact(owner, 'lock');
+    assert.equal(can(guest, 'Connect'), false);
+    await text(owner, '.v lock');
+    await interact(owner, 'hide');
+    assert.equal(can(guest, 'ViewChannel'), false);
+    for (const member of [owner, third, guild.members.me]) {
+        assert.ok(can(member, ['Connect', 'ViewChannel']));
+    }
+    await text(owner, '.v unlock');
+    assert.ok(can(guest, 'Connect'));
+    assert.equal(can(guest, 'ViewChannel'), false);
+    await interact(owner, 'unhide');
+    assert.ok(can(guest, 'ViewChannel'));
+    assert.ok(overwrite(server).deny.has(['Connect', 'ViewChannel']));
+    assert.ok(overwrite(role).allow.has(['Connect', 'ViewChannel']));
+    assert.equal(overwrite(bot), undefined);
+});
+
+test('ownership transfer and co-owner management use the same permissions for buttons and text', async t => {
+    const { owner, guest, channel, getRoom, overwrite } = await fixture(t);
+    const menu = await interact(owner, 'cowner');
+    assert.equal(menu.flags, MessageFlags.Ephemeral);
+    assert.equal(menu.components[0].components.length, 4);
+    const picker = await interact(owner, 'cowner-add');
+    assert.equal(picker.components[0].components[0].custom_id, `vc:${roomId}:cowner-add`);
+    await interact(owner, 'cowner-add', 'picker', guest.id);
+    assert.match((await text(owner, '.v cowner list')).content, new RegExp(guest.id));
+    assert.match((await text(guest, '.v reject <@' + owner.id + '>')).content, /cannot reject/);
+    assert.equal(owner.voice.channelId, channel.id);
+    assert.match((await interact(guest, 'transfer')).content, /Only the room owner/);
+    assert.match((await text(guest, '.v cowner clear')).content, /Only the room owner/);
+    await interact(guest, 'hide');
+    assert.ok(overwrite(server).deny.has('ViewChannel'));
+    const transfer = await interact(owner, 'transfer', 'picker', guest.id);
+    assert.ok(transfer.updated);
+    assert.deepEqual(transfer.components, []);
+    assert.equal((await getRoom()).ownerId, guest.id);
+    assert.deepEqual((await getRoom()).coOwners, []);
+    assert.ok(overwrite(guest.id).allow.has('MoveMembers'));
+    assert.ok(overwrite(owner.id).deny.has('MoveMembers'));
+    assert.match((await text(guest, '.v transfer <@!' + owner.id + '>')).content, /Ownership transferred/);
+    assert.equal((await getRoom()).ownerId, owner.id);
+    assert.equal(overwrite(guest.id), undefined);
+});
+
+test('reset restores category defaults, keeps the owner and blacklist and requires panel confirmation', async t => {
+    const { owner, guest, third, getRoom, overwrite, channel } = await fixture(t);
+    await text(owner, '.v permit ' + guest.id);
+    await text(owner, '.v bl add ' + third.id);
+    await text(owner, '.v lock');
+    assert.ok(overwrite(guest.id).allow.has('Connect'));
+    assert.ok(overwrite(third.id).deny.has('Connect'));
+    const confirm = await interact(owner, 'reset');
+    assert.equal(confirm.components[0].components[0].custom_id, `vc:${roomId}:confirm-reset`);
+    assert.ok((await getRoom()).restrictions.Connect);
+    await interact(owner, 'cancel');
+    assert.ok(overwrite(guest.id).allow.has('Connect'));
+    await interact(owner, 'confirm-reset');
+    assert.equal(overwrite(guest.id), undefined);
+    assert.ok(overwrite(third.id).deny.has('Connect'));
+    assert.deepEqual((await getRoom()).restrictions, {});
+    for (const action of ['unlock', 'unhide', 'reset']) {
+        await text(owner, '.v ' + action);
+        assert.ok(overwrite(server).deny.has(['Connect', 'ViewChannel']));
+        assert.ok(overwrite(role).allow.has(['Connect', 'ViewChannel']));
+        assert.ok(overwrite(owner.id).allow.has(['Connect', 'ManageChannels', 'MoveMembers', 'ViewChannel']));
+        assert.ok(overwrite(owner.id).deny.has('SendMessages'));
+        assert.ok(!overwrite(owner.id).deny.has('MoveMembers'));
+        assert.ok(channel.parent.permissionOverwrites.cache.get(owner.id).deny.has('MoveMembers'));
+    }
+    await text(owner, '.v bl clear');
+    assert.equal(overwrite(third.id), undefined);
+});
+
+test('blacklist clear and remove restore Connect, preserve other permissions and handle uncached users', async t => {
+    const { owner, guest, third, guild, getRoom, overwrite } = await fixture(t);
+    await interact(owner, 'permit', 'picker', guest.id);
+    await interact(owner, 'bl-add', 'picker', guest.id);
+    assert.equal(guest.voice.channelId, null);
+    assert.ok(overwrite(guest.id).deny.has('Connect'));
+    assert.ok(overwrite(guest.id).allow.has('ViewChannel'));
+    assert.match((await text(owner, '.v permit ' + guest.id)).content, /blacklist first/);
+    await text(owner, '.v bl add <@' + guest.id + '>');
+    await text(owner, '.v bl add ' + third.id);
+    guild.members.cache.delete(third.id);
+    guild.client.users.cache.delete(third.id);
+    await text(owner, '.v bl clear');
+    assert.deepEqual((await getRoom()).blacklist, []);
+    assert.ok(overwrite(guest.id).allow.has(['Connect', 'ViewChannel']));
+    assert.equal(overwrite(third.id), undefined);
+    await text(owner, '.v bl add ' + guest.id);
+    await interact(owner, 'bl-remove', 'picker', guest.id);
+    assert.ok(overwrite(guest.id).allow.has(['Connect', 'ViewChannel']));
+});
+
+test('reject, permit and list controls work across buttons and text commands', async t => {
+    const { owner, guest, third, getRoom, overwrite } = await fixture(t);
+    const rejection = await interact(owner, 'reject');
+    assert.equal(rejection.components[0].components[0].custom_id, `vc:${roomId}:reject`);
+    await interact(owner, 'reject', 'picker', guest.id);
+    assert.equal(guest.voice.channelId, null);
+    assert.ok(overwrite(guest.id).deny.has('Connect'));
+    await text(owner, '.v permit <@' + guest.id + '>');
+    assert.ok(overwrite(guest.id).allow.has('Connect'));
+
+    for (const [command, field] of [['bl', 'blacklist'], ['cowner', 'coOwners']]) {
+        const menu = await interact(owner, command);
+        assert.deepEqual(menu.components[0].components.map(b => b.custom_id),
+            ['add', 'remove', 'list', 'clear'].map(sub => `vc:${roomId}:${command}-${sub}`));
+        await text(owner, `.v ${command} add ${third.id}`);
+        assert.match((await interact(owner, command + '-list')).content, new RegExp(third.id));
+        const prompt = await interact(owner, command + '-clear');
+        assert.deepEqual((await getRoom())[field], [third.id]);
+        const confirm = prompt.components[0].components[0].custom_id.split(':').at(-1);
+        await interact(owner, confirm);
+        assert.deepEqual((await getRoom())[field], []);
+    }
+});
+
+test('mute/deafen updates are ignored, actual restricted joins are checked and permits honored', async t => {
+    const { client, owner, guest, third, messages, requests } = await fixture(t);
+    await interact(owner, 'antiabuse');
+    const fromLobby = { channelId: trigger };
+    await voice.execute(fromLobby, guest.voice, client);
+    assert.equal(guest.voice.channelId, roomId, 'category-only restrictions must allow verified joins');
+    await text(owner, '.v lock');
+    await voice.execute({ channel: guest.voice.channel, channelId: roomId, selfMute: false }, guest.voice, client);
+    assert.equal(guest.voice.channelId, roomId);
+    await voice.execute(fromLobby, guest.voice, client);
+    assert.equal(guest.voice.channelId, null);
+    assert.match(messages.at(-1).content, /Anti-abuse/);
+    await text(owner, '.v permitall');
+    await voice.execute(fromLobby, third.voice, client);
+    assert.equal(third.voice.channelId, roomId);
+    guest.voice.channelId = trigger;
+    const count = requests.length;
+    await voice.execute({ channelId: trigger, selfDeaf: false }, guest.voice, client);
+    assert.equal(requests.length, count, 'no duplicate room created for a same-channel update');
+});
+
+test('modals, user menus and direct buttons recheck membership, room and authorization', async t => {
+    const { owner, guest, third, channel, requests, overwrite } = await fixture(t);
+    assert.match((await interact(guest, 'name')).content, /Only the owner/);
+    const info = await interact(guest, 'info');
+    assert.equal(info.flags, MessageFlags.Ephemeral);
+    assert.equal(info.embeds[0].fields.length, 8);
+    await text(owner, '.v cowner add ' + guest.id);
+    const name = await interact(guest, 'name');
+    assert.equal(name.modal.custom_id, `vc:${roomId}:name`);
+    await text(owner, '.v cowner remove ' + guest.id);
+    const stale = await interact(guest, 'name', 'modal', 'Oops');
+    assert.match(stale.content, /Only the owner/);
+    assert.notEqual(channel.name, 'Oops');
+    await interact(owner, 'permit');
+    owner.voice.channelId = trigger;
+    assert.match((await interact(owner, 'permit', 'picker', third.id)).content, /Join this voice room/);
+    assert.equal(overwrite(third.id), undefined);
+    assert.match((await interact(owner, 'lock', 'button', '', trigger)).content, /own voice room/);
+    owner.voice.channelId = roomId;
+    await interact(owner, 'name', 'modal', '  Game room  ');
+    assert.equal(channel.name, 'Game room');
+    assert.match((await text(owner, '.v limit 3abc')).content, /whole number/);
+    assert.ok((await interact(owner, 'limit')).modal);
+    await interact(owner, 'limit', 'modal', '22');
+    assert.equal(channel.userLimit, 22);
+    await text(owner, '.V limit 0');
+    assert.equal(channel.userLimit, 0);
+    assert.ok((await interact(owner, 'status')).modal);
+    await interact(owner, 'status', 'modal', 'Play now');
+    assert.equal(requests.at(-1).body.status, 'Play now');
+    const reply = await text(owner, '.v status @everyone');
+    assert.deepEqual(reply.allowedMentions.parse, []);
+});
+
+test('failed Discord updates do not persist a new owner or remove blacklist entries', async t => {
+    const { owner, guest, third, channel, getRoom } = await fixture(t);
+    await text(owner, '.v bl add ' + third.id);
+    t.mock.method(console, 'error', () => {});
+    t.mock.method(channel.permissionOverwrites, 'set', async () => { throw new Error('Denied'); });
+    assert.match((await text(owner, '.v transfer ' + guest.id)).content, /could not finish/);
+    assert.equal((await getRoom()).ownerId, owner.id);
+    assert.match((await interact(owner, 'confirm-bl-clear')).content, /could not finish/);
+    assert.deepEqual((await getRoom()).blacklist, [third.id]);
+});
+
+test('failed database writes roll back Discord ownership changes', async t => {
+    const { owner, guest, getRoom, overwrite } = await fixture(t);
+    const tempPath = db.filePath + '.tmp';
+    mkdirSync(tempPath);
+    t.after(() => rmdirSync(tempPath));
+    t.mock.method(console, 'error', () => {});
+    owner.voice.channelId = null;
+    assert.match((await interact(guest, 'claim')).content, /could not finish/);
+    assert.equal((await getRoom()).ownerId, owner.id);
+    assert.ok(overwrite(owner.id).allow.has('ManageChannels'));
+    assert.equal(overwrite(guest.id), undefined);
+});
+
+test('empty rooms still clean up after setup reset, retaining registration if deletion fails', async t => {
+    const { guild, client, channel, owner, guest, third, getRoom } = await fixture(t);
+    await db.removeJoinToCreateConfig(client, guild.id);
+    owner.voice.channelId = guest.voice.channelId = third.voice.channelId = null;
+    t.mock.method(console, 'error', () => {});
+    const deletion = t.mock.method(channel, 'delete', async () => { throw new Error('Denied'); });
+    const leave = () => voice.execute({ channel, channelId: roomId }, third.voice, client);
+    await leave();
+    assert.ok(await getRoom());
+    deletion.mock.restore();
+    await leave();
+    assert.equal(await getRoom(), null);
+});
