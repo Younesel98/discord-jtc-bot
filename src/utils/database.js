@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 
 // Uses Railway's persistent volume (/data) if available, or current folder locally
-const DATA_DIR = fs.existsSync('/data') ? '/data' : './';
+const DATA_DIR = process.env.BOT_DATA_DIR || (fs.existsSync('/data') ? '/data' : './');
 const filePath = path.join(DATA_DIR, 'database.json');
 
 // Ensure directory exists
@@ -16,25 +16,17 @@ if (!fs.existsSync(filePath)) {
     fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }, null, 2));
 }
 
-// Helper to safely read database
+// Surface failures to callers. Treating a read error as an empty database
+// could overwrite every other room on the next successful write.
 function readDB() {
-    try {
-        if (!fs.existsSync(filePath)) return { guilds: {}, temporaryChannels: {} };
-        const data = fs.readFileSync(filePath, 'utf8');
-        return JSON.parse(data);
-    } catch (err) {
-        console.error('[Database Read Error]:', err.message);
-        return { guilds: {}, temporaryChannels: {} };
-    }
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
 // Helper to safely write database
 function writeDB(data) {
-    try {
-        fs.writeFileSync(filePath, JSON.stringify(data, null, 2));
-    } catch (err) {
-        console.error('[Database Write Error]:', err.message);
-    }
+    const tempPath = filePath + '.tmp';
+    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
+    fs.renameSync(tempPath, filePath);
 }
 
 // --- GUILD CONFIGURATIONS ---
@@ -113,13 +105,12 @@ export async function unregisterTemporaryChannel(client, guildId, channelId) {
 
 export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, newSettings) {
     const db = readDB();
-    if (db.temporaryChannels?.[guildId]?.[channelId]) {
-        db.temporaryChannels[guildId][channelId] = {
-            ...db.temporaryChannels[guildId][channelId],
-            ...newSettings
-        };
-        writeDB(db);
+    const room = db.temporaryChannels?.[guildId]?.[channelId];
+    if (!room || room.ownerId !== ownerId) {
+        throw new Error('Room was deleted or its owner changed');
     }
+    Object.assign(room, newSettings);
+    writeDB(db);
 }
 
 export { filePath };
