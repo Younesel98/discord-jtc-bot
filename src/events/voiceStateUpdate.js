@@ -1,8 +1,4 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
-import {
-    getJoinToCreateConfig, getTemporaryChannelInfo,
-    registerTemporaryChannel, unregisterTemporaryChannel
-} from '../utils/database.js';
 import { initialPermissions, roomLocked } from '../voice/permissions.js';
 import { voicePanel } from '../voice/views.js';
 
@@ -14,7 +10,7 @@ async function removeIfEmpty(client, channel) {
         // Keep the registration if Discord still has the room.
         if (error.code !== 10003) throw error;
     }
-    await unregisterTemporaryChannel(client, channel.guild.id, channel.id);
+    await client.database.removeRoom(channel.guild.id, channel.id);
 }
 
 async function createRoom(client, trigger, member, config) {
@@ -30,7 +26,7 @@ async function createRoom(client, trigger, member, config) {
 
     try {
         // Register before moving. The move itself generates another voice event.
-        await registerTemporaryChannel(client, guild.id, room.id, member.id);
+        await client.database.registerRoom(guild.id, room.id, member.id);
         if (member.voice.channelId !== trigger.id) {
             await removeIfEmpty(client, room);
             return;
@@ -49,7 +45,7 @@ async function createRoom(client, trigger, member, config) {
 }
 
 async function protectRoom(client, channel, member) {
-    const room = await getTemporaryChannelInfo(client, channel.guild.id, channel.id);
+    const room = await client.database.getRoom(channel.guild.id, channel.id);
     if (!room?.antiAbuse || member.id === room.ownerId) return;
     // Check effective permissions here, including role grants, administrators
     // and the server owner. Room controls must not eject channel moderators.
@@ -79,7 +75,7 @@ export default {
         const member = newState.member;
         if (previous && !previous.members.size) {
             try {
-                const room = await getTemporaryChannelInfo(client, previous.guild.id, previous.id);
+                const room = await client.database.getRoom(previous.guild.id, previous.id);
                 if (room) await removeIfEmpty(client, previous);
             } catch (error) {
                 console.error('Could not clean up temporary room:', error);
@@ -88,7 +84,8 @@ export default {
 
         if (!current || !member || member.voice.channelId !== current.id) return;
         try {
-            const config = await getJoinToCreateConfig(client, current.guild.id);
+            const config = await client.database.getGuildConfig(current.guild.id);
+            if (member.voice.channelId !== current.id) return;
             if (config?.enabled && config.triggerChannels?.includes(current.id)) {
                 if (!member.user.bot) await createRoom(client, current, member, config);
             } else {

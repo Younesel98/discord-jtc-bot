@@ -1,119 +1,72 @@
-import fs from 'fs';
-import path from 'path';
+import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readBotConfig } from './botConfig.js';
+import { openMysqlStore } from './mysqlStore.js';
 
-// Keep existing installations in place. Resolve relative paths beside index.js
-// so a different working directory cannot silently switch databases.
 const projectDir = fileURLToPath(new URL('../../', import.meta.url));
-const DATA_DIR = path.resolve(projectDir, readBotConfig().dataDir || (fs.existsSync('/data') ? '/data' : '.'));
-const filePath = path.join(DATA_DIR, 'database.json');
 
-// Ensure directory exists
-if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-// Ensure database file exists
-if (!fs.existsSync(filePath)) {
-    fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }, null, 2), { flag: 'wx' });
-}
-
-// Surface failures to callers. Treating a read error as an empty database
-// could overwrite every other room on the next successful write.
-function readDB() {
+function readFile(filePath) {
     return JSON.parse(fs.readFileSync(filePath, 'utf8'));
 }
 
-// Helper to safely write database
-function writeDB(data) {
-    const tempPath = filePath + '.tmp';
-    fs.writeFileSync(tempPath, JSON.stringify(data, null, 2));
-    fs.renameSync(tempPath, filePath);
-}
+// Keep the existing file layout and atomic rename for local installations.
+function openFileStore(filePath) {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    if (!fs.existsSync(filePath)) {
+        fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }), { flag: 'wx' });
+    }
 
-// --- GUILD CONFIGURATIONS ---
+    return {
+        name: 'database.json',
+        filePath,
+        async close() {},
+        async get(guildId, key) {
+            const db = readFile(filePath);
+            const value = key === 'lobby' ? db.guilds?.[guildId] : db.temporaryChannels?.[guildId]?.[key];
+            return value ?? null;
+        },
+        async change(guildId, key, update) {
+            const db = readFile(filePath);
+            db.guilds ??= {};
+            db.temporaryChannels ??= {};
+            const lobby = key === 'lobby';
+            const records = lobby ? db.guilds : (db.temporaryChannels[guildId] ??= {});
+            const id = lobby ? guildId : key;
+            const next = update(records[id] ?? null);
+            if (next === null) delete records[id];
+            else records[id] = next;
 
-export async function getGuildConfig(guildId) {
-    const db = readDB();
-    return db.guilds?.[guildId] || null;
-}
-
-export async function getJoinToCreateConfig(client, guildId) {
-    return await getGuildConfig(guildId);
-}
-
-export async function setJoinToCreateConfig(client, guildId, config) {
-    const db = readDB();
-    if (!db.guilds) db.guilds = {};
-    
-    db.guilds[guildId] = {
-        ...db.guilds[guildId],
-        ...config
+            const tempPath = filePath + '.tmp';
+            fs.writeFileSync(tempPath, JSON.stringify(db, null, 2));
+            fs.renameSync(tempPath, filePath);
+        }
     };
-    
-    writeDB(db);
-    console.log(`[Database] Configuration saved for guild ${guildId} at ${filePath}`);
 }
 
-export async function removeJoinToCreateConfig(client, guildId) {
-    const db = readDB();
-    if (db.guilds?.[guildId]) {
-        delete db.guilds[guildId];
-        writeDB(db);
-        console.log(`[Database] Configuration removed for guild ${guildId}`);
-    }
-}
+export async function openDatabase({ dataDir, mysql } = {}) {
+    const dir = path.resolve(projectDir, dataDir || (fs.existsSync('/data') ? '/data' : '.'));
+    const filePath = path.join(dir, 'database.json');
+    const store = mysql
+        ? await openMysqlStore(mysql, () => fs.existsSync(filePath) ? readFile(filePath) : null)
+        : openFileStore(filePath);
 
-// --- TEMPORARY CHANNELS ---
-
-export async function getTemporaryChannelInfo(client, guildId, channelId) {
-    const db = readDB();
-    const tempChannels = db.temporaryChannels?.[guildId] || {};
-    return tempChannels[channelId] || null;
-}
-
-export async function addTemporaryChannel(client, guildId, channelId, ownerId, settings = {}) {
-    const db = readDB();
-    if (!db.temporaryChannels) db.temporaryChannels = {};
-    if (!db.temporaryChannels[guildId]) db.temporaryChannels[guildId] = {};
-
-    db.temporaryChannels[guildId][channelId] = {
-        ownerId,
-        coOwners: settings.coOwners || [],
-        blacklist: settings.blacklist || [],
-        antiAbuse: settings.antiAbuse || false,
-        createdAt: Date.now()
+    return {
+        name: store.name,
+        filePath: store.filePath,
+        close: store.close,
+        getGuildConfig: guildId => store.get(guildId, 'lobby'),
+        setGuildConfig: (guildId, config) => store.change(guildId, 'lobby', saved => ({ ...saved, ...config })),
+        removeGuildConfig: guildId => store.change(guildId, 'lobby', () => null),
+        getRoom: (guildId, channelId) => store.get(guildId, channelId),
+        registerRoom: (guildId, channelId, ownerId) => store.change(guildId, channelId, () => ({
+            ownerId, coOwners: [], blacklist: [], antiAbuse: false, createdAt: Date.now()
+        })),
+        removeRoom: (guildId, channelId) => store.change(guildId, channelId, () => null),
+        updateRoom: (guildId, channelId, ownerId, settings) => store.change(guildId, channelId, room => {
+            if (!room || room.ownerId !== ownerId) {
+                throw new Error('Room was deleted or its owner changed');
+            }
+            return { ...room, ...settings };
+        })
     };
-
-    writeDB(db);
 }
-
-export async function registerTemporaryChannel(client, guildId, channelId, ownerId, settings = {}) {
-    return await addTemporaryChannel(client, guildId, channelId, ownerId, settings);
-}
-
-export async function removeTemporaryChannel(client, guildId, channelId) {
-    const db = readDB();
-    if (db.temporaryChannels?.[guildId]?.[channelId]) {
-        delete db.temporaryChannels[guildId][channelId];
-        writeDB(db);
-    }
-}
-
-// Alias to fix the import error in voiceStateUpdate.js
-export async function unregisterTemporaryChannel(client, guildId, channelId) {
-    return await removeTemporaryChannel(client, guildId, channelId);
-}
-
-export async function updateTemporaryChannelSettings(client, guildId, channelId, ownerId, newSettings) {
-    const db = readDB();
-    const room = db.temporaryChannels?.[guildId]?.[channelId];
-    if (!room || room.ownerId !== ownerId) {
-        throw new Error('Room was deleted or its owner changed');
-    }
-    Object.assign(room, newSettings);
-    writeDB(db);
-}
-
-export { filePath };

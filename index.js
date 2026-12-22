@@ -3,12 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { requireBotConfig } from './src/utils/botConfig.js';
-import { getGuildConfig, filePath } from './src/utils/database.js';
+import { openDatabase } from './src/utils/database.js';
 import { handleVoiceInteraction, handleVoiceMessage } from './src/voice/handlers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const { token } = requireBotConfig();
+const { token, dataDir, mysql } = requireBotConfig();
 
 const client = new Client({
     intents: [
@@ -21,6 +21,8 @@ const client = new Client({
 });
 
 client.commands = new Collection();
+client.database = await openDatabase({ dataDir, mysql });
+console.log('[JTC] Storage in use', client.database.filePath || client.database.name);
 
 // 1. Load Slash Commands (/ commands)
 const commands = [];
@@ -87,19 +89,19 @@ client.once(Events.ClientReady, async () => {
         activities: []
     });
 
-    // Verify stored trigger channels from persistent storage
+    // Report the same settings used by the voice event and setup command.
     for (const [guildId, guild] of client.guilds.cache) {
         let config;
         try {
-            config = await getGuildConfig(guildId);
+            config = await client.database.getGuildConfig(guildId);
         } catch (error) {
             console.error('Could not read the bot database:', error);
-            break;
+            continue;
         }
-        if (config?.triggerChannels?.length > 0) {
-            console.log(`[DB Check] Server "${guild.name}" loaded trigger channels:`, config.triggerChannels);
+        if (config?.enabled && config.triggerChannels?.length) {
+            console.log(`[JTC] Server "${guild.name}" loaded triggers from ${client.database.name}`, config.triggerChannels);
         } else {
-            console.warn(`[DB Check] Server "${guild.name}" has NO saved trigger channels in ${filePath}. Use /setjointocreate in Discord.`);
+            console.warn(`[JTC] No lobby set for "${guild.name}". Use /setjointocreate set.`);
         }
     }
 
@@ -119,6 +121,7 @@ client.once(Events.ClientReady, async () => {
 try {
     await client.login(token);
 } catch (error) {
+    await client.database.close();
     if (error.code !== 'TokenInvalid') throw error;
     console.error('Discord rejected the configured token. Check that TOKEN contains the current bot token from the Discord Developer Portal.');
     process.exitCode = 1;

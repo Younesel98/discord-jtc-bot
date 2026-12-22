@@ -1,0 +1,120 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ChannelType, MessageFlags } from 'discord.js';
+import { createConnection } from 'mysql2/promise';
+import setup from '../src/commands/setjointocreate.js';
+import { readBotConfig } from '../src/utils/botConfig.js';
+import { openDatabase } from '../src/utils/database.js';
+
+const guildId = '100000000000000001';
+const otherGuild = '100000000000000002';
+const lobby = { id: '100000000000000003', parentId: '100000000000000004', type: ChannelType.GuildVoice };
+const owner = '200000000000000001';
+const room = '300000000000000001';
+
+function directory(t) {
+    const dir = mkdtempSync(join(tmpdir(), 'jtc-storage-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    return dir;
+}
+
+function command(database, sub, accessible = true) {
+    const cache = new Map(accessible ? [[lobby.id, lobby]] : []);
+    return setup.execute({
+        guild: { id: guildId, channels: { cache } },
+        options: { getSubcommand: () => sub, getChannel: () => lobby },
+        deferReply: payload => assert.equal(payload.flags, MessageFlags.Ephemeral),
+        editReply: message => message
+    }, { database });
+}
+
+test('setup reports private status, detects missing lobbies and preserves rooms on reset', async t => {
+    const dataDir = directory(t);
+    const db = await openDatabase({ dataDir });
+    assert.match(await command(db, 'status'), /No lobby configured/);
+    assert.match(await command(db, 'set'), /database.json/);
+    assert.match(await command(db, 'set'), /already configured/);
+    await db.registerRoom(guildId, room, owner);
+    await db.close();
+
+    const reboot = await openDatabase({ dataDir });
+    assert.match(await command(reboot, 'status'), new RegExp(lobby.id));
+    assert.match(await command(reboot, 'status', false), /Check my access/);
+    assert.match(await command(reboot, 'reset'), /Removed/);
+    assert.equal(await reboot.getGuildConfig(guildId), null);
+    assert.equal((await reboot.getRoom(guildId, room)).ownerId, owner);
+    await reboot.close();
+});
+
+test('an unavailable MySQL server never creates an empty local database', async t => {
+    const dataDir = directory(t);
+    const mysql = { socketPath: join(dataDir, 'missing.sock'), password: 'private-value' };
+    await assert.rejects(openDatabase({ dataDir, mysql }), error => {
+        assert.match(error.message, /MySQL startup failed/);
+        assert.doesNotMatch(error.stack, /private-value/);
+        return true;
+    });
+    assert.equal(existsSync(join(dataDir, 'database.json')), false);
+});
+
+const testUrl = process.env.JTC_TEST_MYSQL_URL;
+test('MySQL 8 imports once and preserves lobbies and rooms across clean deployments', { skip: !testUrl }, async t => {
+    const dataDir = directory(t);
+    const { mysql } = readBotConfig({
+        MYSQL_URL: testUrl,
+        MYSQL_SERVER_PUBLIC_KEY: process.env.JTC_TEST_MYSQL_SERVER_PUBLIC_KEY
+    }, join(dataDir, '.env'));
+    assert.ok(['localhost', '127.0.0.1'].includes(mysql.host) && mysql.database.startsWith('jtc_test'));
+    const connection = await createConnection(mysql);
+    t.after(() => connection.end());
+    const [tables] = await connection.query('SHOW TABLES');
+    assert.equal(tables.length, 0, 'Use a fresh, empty local test database');
+
+    const path = join(dataDir, 'database.json');
+    writeFileSync(path, '{');
+    await assert.rejects(openDatabase({ dataDir, mysql }), /invalid database.json/);
+    const saved = { enabled: true, triggerChannels: [lobby.id] };
+    const original = JSON.stringify({
+        guilds: { [guildId]: saved },
+        temporaryChannels: { [guildId]: { [room]: { ownerId: owner, blacklist: [], antiAbuse: false } } }
+    });
+    writeFileSync(path, original);
+    const first = await openDatabase({ dataDir, mysql });
+    assert.deepEqual(await first.getGuildConfig(guildId), saved);
+    assert.equal(await first.getGuildConfig(otherGuild), null);
+    assert.equal((await first.getRoom(guildId, room)).ownerId, owner);
+    await command(first, 'reset');
+    await first.removeRoom(guildId, room);
+    await first.close();
+
+    const second = await openDatabase({ dataDir, mysql });
+    assert.equal(await second.getGuildConfig(guildId), null);
+    assert.equal(await second.getRoom(guildId, room), null);
+    assert.match(await command(second, 'set'), /MySQL/);
+    await second.setGuildConfig(otherGuild, { enabled: false });
+    await second.registerRoom(guildId, room, owner);
+    await Promise.all([
+        second.updateRoom(guildId, room, owner, { coOwners: [otherGuild] }),
+        second.updateRoom(guildId, room, owner, { antiAbuse: true })
+    ]);
+    await second.updateRoom(guildId, room, owner, { ownerId: otherGuild });
+    await assert.rejects(second.updateRoom(guildId, room, owner, { antiAbuse: false }), /owner changed/);
+    await second.close();
+    assert.equal(readFileSync(path, 'utf8'), original);
+
+    const freshDir = directory(t);
+    const third = await openDatabase({ dataDir: freshDir, mysql });
+    const status = await command(third, 'status');
+    assert.match(status, /MySQL/);
+    assert.match(status, new RegExp(lobby.id));
+    assert.deepEqual(await third.getGuildConfig(otherGuild), { enabled: false });
+    const restored = await third.getRoom(guildId, room);
+    assert.equal(restored.ownerId, otherGuild);
+    assert.deepEqual(restored.coOwners, [otherGuild]);
+    assert.equal(restored.antiAbuse, true);
+    assert.equal(existsSync(join(freshDir, 'database.json')), false);
+    await third.close();
+});

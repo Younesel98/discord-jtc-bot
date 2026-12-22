@@ -1,5 +1,4 @@
-import { SlashCommandBuilder, PermissionFlagsBits, ChannelType } from 'discord.js';
-import { getJoinToCreateConfig, setJoinToCreateConfig, removeJoinToCreateConfig } from '../utils/database.js';
+import { SlashCommandBuilder, PermissionFlagsBits, ChannelType, MessageFlags } from 'discord.js';
 
 export default {
     data: new SlashCommandBuilder()
@@ -13,9 +12,14 @@ export default {
                 .addChannelOption(option =>
                     option.setName('channel')
                         .setDescription('The voice channel that triggers room creation')
-                        .addChannelTypes(ChannelType.GuildVoice) // 👈 ONLY Voice Channels will appear in the dropdown!
+                        .addChannelTypes(ChannelType.GuildVoice)
                         .setRequired(true)
                 )
+        )
+        .addSubcommand(subcommand =>
+            subcommand
+                .setName('status')
+                .setDescription('Check the saved lobby and storage type')
         )
         .addSubcommand(subcommand =>
             subcommand
@@ -24,48 +28,40 @@ export default {
         ),
 
     async execute(interaction, client) {
-        const guildId = interaction.guild.id;
-        const sub = interaction.options.getSubcommand();
-        const existingConfig = await getJoinToCreateConfig(client, guildId);
+        const { guild, options } = interaction;
+        const db = client.database;
+        const sub = options.getSubcommand();
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const saved = await db.getGuildConfig(guild.id);
+        const trigger = saved?.enabled && saved.triggerChannels?.[0];
+
+        if (sub === 'status') {
+            let status = 'No lobby configured. Use `/setjointocreate set`.';
+            if (trigger) {
+                const channel = guild.channels.cache.get(trigger);
+                status = channel?.type === ChannelType.GuildVoice
+                    ? `Lobby **<#${trigger}>**`
+                    : `I can’t find the saved voice channel \`${trigger}\`. Check my access or reset the lobby.`;
+            }
+            return interaction.editReply(`${status}\nStorage **${db.name}**`);
+        }
 
         if (sub === 'reset') {
-            if (!existingConfig || !existingConfig.enabled) {
-                return interaction.reply({ content: '❌ There is no active Join-to-Create trigger configured on this server.', ephemeral: true });
-            }
-
-            await removeJoinToCreateConfig(client, guildId);
-            return interaction.reply({ content: '✅ Successfully **reset and removed** the Join-to-Create configuration for this server.', ephemeral: true });
+            if (!saved) return interaction.editReply('There is no saved lobby on this server.');
+            await db.removeGuildConfig(guild.id);
+            return interaction.editReply('Removed the Join-to-Create lobby. Existing rooms will still close when empty.');
         }
 
-        if (sub === 'set') {
-            // Block setting a second trigger if one already exists
-            if (existingConfig && existingConfig.enabled) {
-                return interaction.reply({ 
-                    content: `❌ **A Join-to-Create trigger is already assigned on this server!**\n` +
-                             `You must reset the current configuration first by running:\n` +
-                             `\`/\` \`setjointocreate reset\``, 
-                    ephemeral: true 
-                });
-            }
-
-            const triggerChannel = interaction.options.getChannel('channel');
-
-            // Hardcoded template: {username}'s VC
-            const config = {
-                enabled: true,
-                triggerChannels: [triggerChannel.id],
-                categoryId: triggerChannel.parentId,
-                channelNameTemplate: "{username}'s VC"
-            };
-
-            await setJoinToCreateConfig(client, guildId, config);
-
-            return interaction.reply({
-                content: `✅ **Join-to-Create configured successfully!**\n` +
-                         `• **Trigger Channel:** ${triggerChannel}\n` +
-                         `• **Naming Format:** \`{username}'s VC\``,
-                ephemeral: true
-            });
+        if (trigger) {
+            return interaction.editReply('A lobby is already configured. Use `/setjointocreate status` to check it or `/setjointocreate reset` to change it.');
         }
+        const channel = options.getChannel('channel', true);
+        await db.setGuildConfig(guild.id, {
+            enabled: true,
+            triggerChannels: [channel.id],
+            categoryId: channel.parentId,
+            channelNameTemplate: "{username}'s VC"
+        });
+        return interaction.editReply(`Saved <#${channel.id}> as the Join-to-Create lobby in **${db.name}**.`);
     }
 };

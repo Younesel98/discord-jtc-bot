@@ -4,14 +4,14 @@ import { mkdirSync, mkdtempSync, rmdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, Guild, MessageFlags, PermissionFlagsBits as Flags } from 'discord.js';
+import { openDatabase } from '../src/utils/database.js';
+import voice from '../src/events/voiceStateUpdate.js';
+import { handleVoiceInteraction, handleVoiceMessage } from '../src/voice/handlers.js';
 
 const directory = mkdtempSync(join(tmpdir(), 'jtc-tests-'));
-process.env.BOT_DATA_DIR = directory;
 after(() => rmSync(directory, { recursive: true, force: true }));
 
-const db = await import('../src/utils/database.js');
-const { default: voice } = await import('../src/events/voiceStateUpdate.js');
-const { handleVoiceInteraction, handleVoiceMessage } = await import('../src/voice/handlers.js');
+const db = await openDatabase({ dataDir: directory });
 
 const server = '100000000000000001';
 const category = '100000000000000002';
@@ -30,6 +30,7 @@ const categoryRules = [
 // serialization. Replace network I/O and simulate the corresponding gateway events.
 async function fixture(t) {
     const client = new Client({ intents: [] });
+    client.database = db;
     t.after(() => client.destroy());
     const guild = new Guild(client, {
         id: server, name: 'Test guild',
@@ -48,7 +49,7 @@ async function fixture(t) {
     client.user = guild.members.cache.get(bot).user;
     const [owner, guest, third] = [...guild.members.cache.values()];
     const messages = [];
-    const getRoom = () => db.getTemporaryChannelInfo(client, server, roomId);
+    const getRoom = () => db.getRoom(server, roomId);
     let data;
     const requests = [];
     client.rest.request = async ({ fullRoute, method, body }) => {
@@ -73,7 +74,7 @@ async function fixture(t) {
         if (channel) assert.equal((await getRoom()).ownerId, id);
         guild.voiceStates.cache.get(id).channelId = channel?.id ?? null;
     };
-    await db.setJoinToCreateConfig(client, server, { enabled: true, triggerChannels: [trigger] });
+    await db.setGuildConfig(server, { enabled: true, triggerChannels: [trigger] });
     await voice.execute({ channel: null }, owner.voice, client);
     const channel = guild.channels.cache.get(roomId);
     assert.equal(owner.voice.channelId, roomId);
@@ -344,7 +345,7 @@ test('failed database writes roll back Discord ownership changes', async t => {
 
 test('empty rooms still clean up after setup reset, retaining registration if deletion fails', async t => {
     const { guild, client, channel, owner, guest, third, getRoom } = await fixture(t);
-    await db.removeJoinToCreateConfig(client, guild.id);
+    await db.removeGuildConfig(guild.id);
     owner.voice.channelId = guest.voice.channelId = third.voice.channelId = null;
     t.mock.method(console, 'error', () => {});
     const deletion = t.mock.method(channel, 'delete', async () => { throw new Error('Denied'); });

@@ -1,0 +1,85 @@
+import { createPool } from 'mysql2/promise';
+
+async function transaction(pool, work) {
+    const connection = await pool.getConnection();
+    try {
+        await connection.beginTransaction();
+        await work(connection);
+        await connection.commit();
+    } catch (error) {
+        await connection.rollback().catch(() => connection.destroy());
+        throw error;
+    } finally {
+        connection.release();
+    }
+}
+
+const select = 'SELECT payload FROM jtc_records WHERE guild_id = ? AND record_key = ?';
+const insert = 'INSERT INTO jtc_records (guild_id, record_key, payload) VALUES (?, ?, ?)';
+
+// Reserve the empty guild ID for the import marker. Commit it with the imported
+// rows so a failed import can retry and a reset lobby never returns on restart.
+async function importOnce(connection, readLegacy) {
+    const [result] = await connection.execute(
+        "INSERT IGNORE INTO jtc_records (guild_id, record_key, payload) VALUES ('', 'json-import-v1', '{}')"
+    );
+    if (!result.affectedRows) return;
+    const legacy = readLegacy();
+    if (!legacy) return;
+    for (const [guildId, config] of Object.entries(legacy.guilds ?? {})) {
+        await connection.execute(insert, [guildId, 'lobby', JSON.stringify(config)]);
+    }
+    for (const [guildId, rooms] of Object.entries(legacy.temporaryChannels ?? {})) {
+        for (const [id, room] of Object.entries(rooms)) {
+            await connection.execute(insert, [guildId, id, JSON.stringify(room)]);
+        }
+    }
+}
+
+export async function openMysqlStore(options, readLegacy) {
+    const pool = createPool({ ...options, connectionLimit: 4, charset: 'utf8mb4' });
+    try {
+        await pool.query(`CREATE TABLE IF NOT EXISTS jtc_records (
+            guild_id VARCHAR(20) NOT NULL,
+            record_key VARCHAR(32) NOT NULL,
+            payload JSON NOT NULL,
+            PRIMARY KEY (guild_id, record_key)
+        ) ENGINE=InnoDB`);
+        await transaction(pool, connection => importOnce(connection, readLegacy));
+    } catch (error) {
+        await pool.end();
+        // Driver errors can include connection details or SQL parameters.
+        const code = error instanceof SyntaxError ? 'invalid database.json' : error.code || 'unknown error';
+        const hint = {
+            'invalid database.json': 'Repair the local file before importing it.',
+            PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED: 'Use verified TLS or set MYSQL_SERVER_PUBLIC_KEY from the provider.',
+            ENOTFOUND: 'Check the private hostname and network.',
+            ER_ACCESS_DENIED_ERROR: 'Check the database username and password.'
+        }[code] || 'Check the private connection settings and database permissions.';
+        throw new Error(`MySQL startup failed (${code}). ${hint} No local fallback was used.`);
+    }
+
+    return {
+        name: 'MySQL',
+        close: () => pool.end(),
+        async get(guildId, key) {
+            const [rows] = await pool.execute(select, [guildId, key]);
+            return rows[0]?.payload ?? null;
+        },
+        change(guildId, key, update) {
+            return transaction(pool, async connection => {
+                const ids = [guildId, key];
+                const [rows] = await connection.execute(select + ' FOR UPDATE', ids);
+                const next = update(rows[0]?.payload ?? null);
+                if (next === null) {
+                    await connection.execute('DELETE FROM jtc_records WHERE guild_id = ? AND record_key = ?', ids);
+                } else if (rows.length) {
+                    await connection.execute('UPDATE jtc_records SET payload = ? WHERE guild_id = ? AND record_key = ?',
+                        [JSON.stringify(next), ...ids]);
+                } else {
+                    await connection.execute(insert, [...ids, JSON.stringify(next)]);
+                }
+            });
+        }
+    };
+}

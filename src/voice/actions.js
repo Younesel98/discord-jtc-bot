@@ -1,4 +1,3 @@
-import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from '../utils/database.js';
 import {
     changeAccess, changeBlacklist, changeOwner, editablePermissions,
     grantCoOwnerAccess, initialPermissions, setPermissions
@@ -14,7 +13,8 @@ export async function roomAccess(member, channelId, action) {
     if (!channel || channel.id !== channelId) {
         return { error: 'Join this voice room before using its controls.' };
     }
-    const room = await getTemporaryChannelInfo(channel.client, channel.guild.id, channelId);
+    const room = await channel.client.database.getRoom(channel.guild.id, channelId);
+    if (member.voice.channelId !== channelId) return { error: 'You have left this room.' };
     if (!room) return { error: 'This is not a registered temporary voice channel.' };
     room.blacklist ??= [];
     room.coOwners ??= [];
@@ -61,7 +61,7 @@ async function execute(member, channelId, action, value) {
     const { error, channel, room } = await roomAccess(member, channelId, action);
     if (error) return error;
     const { guild, client } = channel;
-    const save = settings => updateTemporaryChannelSettings(client, guild.id, channel.id, room.ownerId, settings);
+    const save = settings => client.database.updateRoom(guild.id, channel.id, room.ownerId, settings);
 
     // Submit multi-member changes in a single Discord request. If storage fails,
     // restore the previous permissions instead of confirming a partial update.

@@ -32,6 +32,11 @@ export default {
                     inline: false
                 },
                 {
+                    name: '🔎 `/setjointocreate status`',
+                    value: 'Check the saved lobby and whether the bot uses MySQL or a local file.',
+                    inline: false
+                },
+                {
                     name: '🔇 `/setjointocreate reset`',
                     value: 'Resets and removes the Join-to-Create voice channel configuration.',
                     inline: false

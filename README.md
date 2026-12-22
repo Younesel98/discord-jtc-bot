@@ -20,26 +20,44 @@ Join the configured lobby to create a voice room. Open the new room's chat for t
 1. Enable the Server Members and Message Content intents for the bot in the Discord Developer Portal. The latter lets the bot read `.v` commands.
 2. Give the bot permission to view the lobby and category, connect, manage channels and permissions, move, mute and deafen members, send messages, embed links, read message history and set voice channel status.
 3. Set `TOKEN` in the hosting panel or use the private file described below. Run `npm ci` and `npm start`. The bot registers its global commands on startup and leaves server-specific commands alone.
-4. Run `/setjointocreate set` with a voice channel. Use `/setjointocreate reset` to disable the lobby. Existing rooms still clean up when empty.
+4. Check `/setjointocreate status`. If there is no saved lobby, run `/setjointocreate set` with a voice channel. Use `/setjointocreate reset` to disable the lobby. Existing rooms still clean up when empty.
 
 For `/verify` and `/verifygirl`, give the bot Manage Roles and put its role above the verification roles. The server-specific role and log channel IDs are in `src/utils/verification.js`. The bot checks Discord's response before announcing a successful role change. If a member still has the Unverified role after a previous attempt, rerun the command.
 
-Run `npm test` for offline tests with a temporary database. No Discord token is needed.
+## FadeHost setup for redeploys
 
-## Keep server settings during updates
+Keep the bot settings in a separate **MySQL 8** database so replacing the bot folder leaves the lobby, owners, co-owners and room settings intact.
 
-The bot creates `database.json` automatically if it is missing. Git ignores this file and its temporary copy. By default the bot uses `/data` when present or the folder beside `index.js`. Set `BOT_DATA_DIR` in the hosting panel or `.env` to use another persistent directory. Relative paths start at the bot folder.
+1. Create a database such as `discord-jtc`. The free 512 MB plan is sufficient for a typical server. Keep **Public access** off and use the private connection details for a bot on the same private network.
+2. Back up the live `database.json` and your private `.env` before updating. To import the existing settings, make sure the file is available at the bot's usual data location on its **first MySQL startup**. If the host already removed it, you can set the lobby once in Discord after connecting.
+3. Keep your existing `TOKEN`. Add `BOT_STORAGE=mysql` and either `MYSQL_URL` with the private `mysql://` URL or all the connection fields below. Use persistent bot environment variables, or a private `.env` beside `index.js` if that file survives redeploys. Keep all database credentials together in one place.
+4. Deploy the latest code and install the dependencies with `npm ci`. Start the bot with `npm start`. Check for `[JTC] Storage in use MySQL` in the startup log.
+5. Run `/setjointocreate status` in Discord. Confirm it says **MySQL**. If needed, run `/setjointocreate set` and select the lobby. Redeploy and check the status again.
 
-**Before the first update from a version that tracked `database.json`**, stop the bot and back up the live file outside the checkout. Git may remove the tracked copy during the update. Keep a separate backup of your private `.env` too.
+| Bot setting | Private database detail |
+| --- | --- |
+| `MYSQL_HOST` | Private hostname without a protocol or port |
+| `MYSQL_PORT` | Private port, defaults to `3306` |
+| `MYSQL_DATABASE` | Database name shown with the connection details |
+| `MYSQL_USER` | Database username |
+| `MYSQL_PASSWORD` | Database password. Quote it in `.env` if it contains a `#` or spaces. |
 
-1. Copy the existing database to a persistent folder, for example `/home/container/data/database.json` if that directory survives updates on your host.
-2. Set `BOT_DATA_DIR=/home/container/data` in `.env` if you used that folder. Changing this setting does not move files.
-3. Update the code, check that the saved file is in the chosen folder, and restart. Check the startup log for the saved lobby before changing the configuration.
+The bot also accepts `DATABASE_URL` for a MySQL connection string. Use the individual fields for URLs with extra options. For TLS, set `MYSQL_SSL=true` and use the hostname on the server certificate. Set `MYSQL_SSL_CA` to the provider's CA certificate if required. If you see `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, use verified TLS or set `MYSQL_SERVER_PUBLIC_KEY` to the server's public key obtained from the provider. Both PEM settings accept escaped newlines.
 
-## Token setup on tech-code.dev
+The database user needs permission to create the `jtc_records` table and read, insert, update and delete rows. On first connection the bot imports any existing local data in a single transaction. Later starts ignore the old file, so a deliberate reset stays reset. If MySQL is unavailable, startup fails with an error. Keep `BOT_STORAGE=mysql` set to catch missing credentials as well.
 
-If the server's startup settings let you set environment variables, set `TOKEN` to the bot token and restart. Use the raw token from the Discord Developer Portal's **Bot** page. Keep it private.
+## Local storage
 
-If your panel has no environment variable setting, copy `.env.example` to `.env` beside `index.js` on the server. For a bot installed in `/home/container`, the file is `/home/container/.env`. Enter the token after `TOKEN=`, save, then restart. Keep the file out of Git and shared downloads.
+Without MySQL settings, the bot creates `database.json` in `/data` when that folder exists, otherwise beside `index.js`. Set `BOT_DATA_DIR` to choose a different directory for local storage or the one-time MySQL import. Relative paths start at the bot folder. Changing this setting does not move files. For local storage, the directory must survive redeploys.
 
-The bot checks `TOKEN`, `BOT_TOKEN`, and `DISCORD_TOKEN` in that order. Nonempty panel values take priority over the file. Only the separate `npm run deploy` script also needs `CLIENT_ID`.
+Git ignores `database.json` and its temporary copy. Before updating from an old version that tracked the database, stop the bot and back up the live file outside the checkout. Git may remove the tracked copy during the update.
+
+## Private settings
+
+Set `TOKEN` in the hosting panel or copy `.env.example` to `.env` beside `index.js` if you do not already have one. Use the raw token from the Discord Developer Portal's **Bot** page. Keep tokens, passwords, private URLs and `.env` out of Git and shared downloads.
+
+The bot checks `TOKEN`, `BOT_TOKEN` and `DISCORD_TOKEN` in that order. Nonempty panel values take priority over the file. Only the separate `npm run deploy` script needs `CLIENT_ID`.
+
+## Tests
+
+Run `npm test` for offline tests using a temporary directory. No Discord token is needed. To also test MySQL, set `JTC_TEST_MYSQL_URL` to a fresh, empty local MySQL 8 database whose name starts with `jtc_test`. Set `JTC_TEST_MYSQL_SERVER_PUBLIC_KEY` if required. The test leaves its tables in that disposable database.
