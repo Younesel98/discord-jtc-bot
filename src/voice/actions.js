@@ -1,5 +1,8 @@
 import { getTemporaryChannelInfo, updateTemporaryChannelSettings } from '../utils/database.js';
-import { changeAccess, changeBlacklist, changeOwner, initialPermissions, setPermissions } from './permissions.js';
+import {
+    changeAccess, changeBlacklist, changeOwner, editablePermissions,
+    grantCoOwnerAccess, initialPermissions, setPermissions
+} from './permissions.js';
 import { commandGuide, listMembers, roomInfo, voicePanel } from './views.js';
 
 const memberActions = new Set(['permit', 'reject', 'transfer', 'bl-add', 'cowner-add']);
@@ -62,16 +65,23 @@ async function execute(member, channelId, action, value) {
 
     // Submit multi-member changes in a single Discord request. If storage fails,
     // restore the previous permissions instead of confirming a partial update.
-    async function applyPermissions(overwrites, settings) {
+    async function applyPermissions(overwrites, settings = {}) {
         const previous = [...channel.permissionOverwrites.cache.values()];
-        await channel.permissionOverwrites.set(overwrites);
-        if (!settings) return;
+        const coOwnerGrants = grantCoOwnerAccess(overwrites, { ...room, ...settings });
+        await channel.permissionOverwrites.set([...overwrites.values()]);
         try {
-            await save(settings);
+            await save({ ...settings, coOwnerGrants });
         } catch (error) {
             await channel.permissionOverwrites.set(previous);
             throw error;
         }
+    }
+
+    function saveCoOwners(coOwners) {
+        if (room.restrictions?.Connect || room.restrictions?.ViewChannel) {
+            return applyPermissions(editablePermissions(channel, room), { coOwners });
+        }
+        return save({ coOwners });
     }
 
     const targetId = parseUser(value);
@@ -123,14 +133,14 @@ async function execute(member, channelId, action, value) {
         case 'permit':
         case 'permitall': {
             if (target && room.blacklist.includes(target.id)) return 'Remove this member from the blacklist first.';
-            const overwrites = new Map(channel.permissionOverwrites.cache);
+            const overwrites = editablePermissions(channel, room);
             const users = target ? [target] : channel.members.values();
             for (const user of users) {
                 if (target || (!user.user.bot && !room.blacklist.includes(user.id))) {
                     setPermissions(overwrites, user.id, { Connect: true, ViewChannel: true });
                 }
             }
-            await applyPermissions([...overwrites.values()]);
+            await applyPermissions(overwrites);
             if (target) return `✅ Permitted <@${targetId}> to see and join this room.`;
             return 'Permitted all current members except bots and blacklisted users.';
         }
@@ -138,9 +148,9 @@ async function execute(member, channelId, action, value) {
             if (targetId === room.ownerId) return 'You cannot reject the room owner.';
             if (targetId === member.id) return 'You cannot reject yourself.';
             if (target.voice.channelId !== channel.id) return 'That member must be in this room.';
-            const overwrites = new Map(channel.permissionOverwrites.cache);
+            const overwrites = editablePermissions(channel, room);
             setPermissions(overwrites, targetId, { Connect: false });
-            await applyPermissions([...overwrites.values()]);
+            await applyPermissions(overwrites);
             const warning = await disconnectIfPresent(target, channel);
             return `⛔ Rejected <@${targetId}> from this room.${warning}`;
         }
@@ -158,7 +168,7 @@ async function execute(member, channelId, action, value) {
                 return 'Bots and blacklisted members cannot own this room.';
             }
             const coOwners = room.coOwners.filter(id => id !== nextOwner.id && id !== room.ownerId);
-            await applyPermissions(changeOwner(channel, room.ownerId, nextOwner.id), {
+            await applyPermissions(changeOwner(channel, room, nextOwner.id), {
                 ownerId: nextOwner.id, coOwners
             });
             return claiming ? '👑 You claimed this room.' : `👑 Ownership transferred to <@${nextOwner.id}>.`;
@@ -187,7 +197,7 @@ async function execute(member, channelId, action, value) {
         case 'cowner-list':
             return `**Co-owners** · ${listMembers(room.coOwners)}`;
         case 'cowner-clear':
-            await save({ coOwners: [] });
+            await saveCoOwners([]);
             return 'All co-owners removed.';
         case 'cowner-add':
         case 'cowner-remove': {
@@ -202,7 +212,7 @@ async function execute(member, channelId, action, value) {
             } else if (!coOwners.delete(targetId)) {
                 return 'That member is not a co-owner.';
             }
-            await save({ coOwners: [...coOwners] });
+            await saveCoOwners([...coOwners]);
             return action === 'cowner-add' ? `⭐ Added <@${targetId}> as co-owner.` : `Removed <@${targetId}> as co-owner.`;
         }
         default:

@@ -31,14 +31,43 @@ export function initialPermissions(parent, ownerId, blacklist = []) {
     for (const id of blacklist) {
         if (id !== ownerId) setPermissions(overwrites, id, { Connect: false });
     }
-    return [...overwrites.values()];
+    return overwrites;
+}
+
+// Remove the temporary co-owner grants before editing. A permit, rejection,
+// blacklist entry or transfer should operate on the original member rules.
+export function editablePermissions(channel, room) {
+    const overwrites = new Map(channel.permissionOverwrites.cache);
+    for (const [id, flags] of Object.entries(room.coOwnerGrants ?? {})) {
+        for (const flag of flags) {
+            if (permissionValue(overwrites.get(id), flag) === true) {
+                setPermissions(overwrites, id, { [flag]: null });
+            }
+        }
+    }
+    return overwrites;
+}
+
+// Only fill unset flags. Explicit denies and independent permits survive
+// demotion, unlock, unhide and switching ownership.
+export function grantCoOwnerAccess(overwrites, room) {
+    const grants = {};
+    for (const id of room.coOwners) {
+        if (room.blacklist.includes(id) || id === room.ownerId) continue;
+        for (const flag of ['Connect', 'ViewChannel']) {
+            if (!room.restrictions?.[flag] || permissionValue(overwrites.get(id), flag) !== null) continue;
+            setPermissions(overwrites, id, { [flag]: true });
+            (grants[id] ??= []).push(flag);
+        }
+    }
+    return grants;
 }
 
 // A role's explicit allow takes precedence over an @everyone deny. Temporarily
 // suspend inherited allows for this flag, leaving member permits and staff alone.
 export function changeAccess(channel, room, flag, restrict) {
     const { guild } = channel;
-    const overwrites = new Map(channel.permissionOverwrites.cache);
+    const overwrites = editablePermissions(channel, room);
     const restrictions = { ...room.restrictions };
     const affected = restrictions[flag] ?? { roles: [] };
     const everyone = guild.roles.everyone.id;
@@ -73,24 +102,25 @@ export function changeAccess(channel, room, flag, restrict) {
         }
         delete restrictions[flag];
     }
-    return { overwrites: [...overwrites.values()], settings: { restrictions } };
+    return { overwrites, settings: { restrictions } };
 }
 
-export function changeOwner(channel, previousId, nextId) {
-    const overwrites = new Map(channel.permissionOverwrites.cache);
+export function changeOwner(channel, room, nextId) {
+    const overwrites = editablePermissions(channel, room);
+    const previousId = room.ownerId;
     const restore = {};
     for (const flag of Object.keys(ownerGrants)) {
         restore[flag] = categoryValue(channel, previousId, flag);
     }
     setPermissions(overwrites, previousId, restore);
     setPermissions(overwrites, nextId, ownerGrants);
-    return [...overwrites.values()];
+    return overwrites;
 }
 
 // Record the original Connect setting only once. Clearing a ban must leave
 // unrelated overwrites (including category restrictions) intact.
 export function changeBlacklist(channel, room, action, targetId) {
-    const overwrites = new Map(channel.permissionOverwrites.cache);
+    const overwrites = editablePermissions(channel, room);
     const blacklist = new Set(room.blacklist);
     const previous = { ...room.blacklistConnect };
     if (action === 'add') {
@@ -110,7 +140,7 @@ export function changeBlacklist(channel, room, action, targetId) {
         }
     }
     return {
-        overwrites: [...overwrites.values()],
+        overwrites,
         settings: { blacklist: [...blacklist], blacklistConnect: previous }
     };
 }

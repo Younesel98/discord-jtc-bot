@@ -15,7 +15,8 @@ export function readBotConfig(env = process.env, path = new URL('../../.env', im
     }
     return {
         token: tokenFrom(env) || tokenFrom(file),
-        clientId: env.CLIENT_ID?.trim() || file.CLIENT_ID?.trim()
+        clientId: env.CLIENT_ID?.trim() || file.CLIENT_ID?.trim(),
+        dataDir: env.BOT_DATA_DIR?.trim() || file.BOT_DATA_DIR?.trim()
     };
 }
 

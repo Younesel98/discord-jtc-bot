@@ -355,3 +355,79 @@ test('empty rooms still clean up after setup reset, retaining registration if de
     await leave();
     assert.equal(await getRoom(), null);
 });
+
+test('co-owners keep panel access on hide and lock, including late additions and demotions', async t => {
+    const { owner, guest, third, channel, overwrite, getRoom } = await fixture(t);
+    const canAccess = member => channel.permissionsFor(member).has(['ViewChannel', 'Connect']);
+    await text(owner, '.v cowner add ' + guest.id);
+    await interact(guest, 'hide');
+    await text(guest, '.v lock');
+    assert.ok(canAccess(guest));
+    assert.equal(canAccess(third), false);
+    assert.equal(overwrite(guest.id).allow.has('ManageChannels'), false);
+    await interact(owner, 'cowner-add', 'picker', third.id);
+    assert.ok(canAccess(third));
+    await text(owner, '.v cowner remove ' + guest.id);
+    assert.equal(canAccess(guest), false);
+    assert.equal(overwrite(guest.id), undefined);
+    await text(owner, '.v cowner clear');
+    assert.equal(canAccess(third), false);
+    assert.deepEqual((await getRoom()).coOwnerGrants, {});
+});
+
+test('co-owner access is temporary and independent of permits, blacklist and reset', async t => {
+    const { owner, guest, third, channel, overwrite, getRoom } = await fixture(t);
+    await text(owner, '.v permit ' + guest.id);
+    for (const member of [guest, third]) await text(owner, '.v cowner add ' + member.id);
+    await text(owner, '.v lock');
+    await text(owner, '.v hide');
+    await text(owner, '.v bl add ' + third.id);
+    assert.ok(overwrite(third.id).deny.has('Connect'));
+    assert.equal(channel.permissionsFor(third).has('ViewChannel'), false);
+    await text(owner, '.v bl clear');
+    assert.ok(channel.permissionsFor(third).has(['ViewChannel', 'Connect']));
+    await text(owner, '.v unlock');
+    assert.equal(overwrite(third.id).allow.has('Connect'), false);
+    assert.ok(overwrite(third.id).allow.has('ViewChannel'));
+    await text(owner, '.v unhide');
+    assert.equal(overwrite(third.id), undefined);
+    await text(owner, '.v lock');
+    await text(owner, '.v permit ' + third.id);
+    await text(owner, '.v cowner clear');
+    for (const member of [guest, third]) assert.ok(overwrite(member.id).allow.has(['Connect', 'ViewChannel']));
+    await text(owner, '.v reset');
+    assert.equal(overwrite(guest.id), undefined);
+    assert.deepEqual((await getRoom()).coOwnerGrants, {});
+});
+
+test('a promoted co-owner keeps owner permissions when restrictions are released', async t => {
+    const { owner, guest, overwrite, getRoom } = await fixture(t);
+    await text(owner, '.v cowner add ' + guest.id);
+    await interact(owner, 'lock');
+    await interact(owner, 'hide');
+    await interact(owner, 'transfer', 'picker', guest.id);
+    await interact(guest, 'unlock');
+    await interact(guest, 'unhide');
+    assert.equal((await getRoom()).ownerId, guest.id);
+    assert.ok(overwrite(guest.id).allow.has(['Connect', 'ViewChannel', 'ManageChannels']));
+});
+
+test('anti-abuse respects channel managers and admins in locked or full rooms', async t => {
+    const { owner, guest, channel, guild, client } = await fixture(t);
+    const staffRole = guild.roles.cache.get(role);
+    staffRole.permissions = staffRole.permissions.add(Flags.ManageChannels);
+    await text(owner, '.v antiabuse');
+    await text(owner, '.v lock');
+    assert.ok(channel.permissionsFor(guest).has(['ManageChannels', 'Connect']));
+    await voice.execute({ channelId: trigger }, guest.voice, client);
+    assert.equal(guest.voice.channelId, roomId);
+    await text(owner, '.v limit 1');
+    await voice.execute({ channelId: trigger }, guest.voice, client);
+    assert.equal(guest.voice.channelId, roomId);
+    staffRole.permissions = staffRole.permissions.remove(Flags.ManageChannels).add(Flags.Administrator);
+    await voice.execute({ channelId: trigger }, guest.voice, client);
+    assert.equal(guest.voice.channelId, roomId);
+    staffRole.permissions = staffRole.permissions.remove(Flags.Administrator);
+    await voice.execute({ channelId: trigger }, guest.voice, client);
+    assert.equal(guest.voice.channelId, null, 'ordinary users are still blocked');
+});

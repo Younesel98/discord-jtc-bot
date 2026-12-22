@@ -1,9 +1,12 @@
-
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'node:url';
+import { readBotConfig } from './botConfig.js';
 
-// Uses Railway's persistent volume (/data) if available, or current folder locally
-const DATA_DIR = process.env.BOT_DATA_DIR || (fs.existsSync('/data') ? '/data' : './');
+// Keep existing installations in place. Resolve relative paths beside index.js
+// so a different working directory cannot silently switch databases.
+const projectDir = fileURLToPath(new URL('../../', import.meta.url));
+const DATA_DIR = path.resolve(projectDir, readBotConfig().dataDir || (fs.existsSync('/data') ? '/data' : '.'));
 const filePath = path.join(DATA_DIR, 'database.json');
 
 // Ensure directory exists
@@ -13,7 +16,7 @@ if (!fs.existsSync(DATA_DIR)) {
 
 // Ensure database file exists
 if (!fs.existsSync(filePath)) {
-    fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }, null, 2));
+    fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }, null, 2), { flag: 'wx' });
 }
 
 // Surface failures to callers. Treating a read error as an empty database

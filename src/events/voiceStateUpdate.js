@@ -25,7 +25,7 @@ async function createRoom(client, trigger, member, config) {
         type: ChannelType.GuildVoice,
         parent: parent?.id,
         userLimit: 0,
-        permissionOverwrites: initialPermissions(parent, member.id)
+        permissionOverwrites: [...initialPermissions(parent, member.id).values()]
     });
 
     try {
@@ -51,6 +51,9 @@ async function createRoom(client, trigger, member, config) {
 async function protectRoom(client, channel, member) {
     const room = await getTemporaryChannelInfo(client, channel.guild.id, channel.id);
     if (!room?.antiAbuse || member.id === room.ownerId) return;
+    // Check effective permissions here, including role grants, administrators
+    // and the server owner. Room controls must not eject channel moderators.
+    if (channel.permissionsFor(member)?.has(PermissionFlagsBits.ManageChannels)) return;
 
     const permitted = room.coOwners?.includes(member.id) ||
         channel.permissionOverwrites.cache.get(member.id)?.allow.has(PermissionFlagsBits.Connect, false);

@@ -111,16 +111,6 @@ client.once(Events.ClientReady, async () => {
             { body: commands }
         );
         console.log('✅ Global commands updated.');
-
-        const guilds = await client.guilds.fetch();
-        for (const [guildId] of guilds) {
-            await rest.put(
-                Routes.applicationGuildCommands(client.user.id, guildId),
-                { body: [] }
-            ).catch(err => console.error(`Failed to clear guild ${guildId}:`, err.message));
-        }
-        console.log('🧹 Old guild commands cleared successfully!');
-
     } catch (error) {
         console.error('Failed to register commands:', error);
     }
