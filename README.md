@@ -17,9 +17,17 @@ Join the configured lobby to create a voice room. Open the new room's chat for t
 
 1. Enable the Server Members and Message Content intents for the bot in the Discord Developer Portal. The latter lets the bot read `.v` commands.
 2. Give the bot permission to view the lobby and category, connect, manage channels and permissions, move, mute and deafen members, send messages, embed links, read message history and set voice channel status.
-3. Set `TOKEN` in the environment and run `npm install` and `npm start`. The bot registers its slash commands on startup.
+3. Set `TOKEN` in the hosting panel or use the private file described below. Run `npm install` and `npm start`. The bot registers its slash commands on startup.
 4. Run `/setjointocreate set` with a voice channel. Use `/setjointocreate reset` to disable the lobby. Existing rooms still clean up when empty.
 
 The bot stores server and room settings in `database.json`. Set `BOT_DATA_DIR` to choose a persistent directory. By default it uses `/data` when present or the working directory otherwise.
 
 Run `npm test` for offline tests with a temporary database. No Discord token is needed.
+
+## Token setup on tech-code.dev
+
+If the server's startup settings let you set environment variables, set `TOKEN` to the bot token and restart. Use the raw token from the Discord Developer Portal's **Bot** page. Keep it private.
+
+If your panel has no environment variable setting, copy `.env.example` to `.env` beside `index.js` on the server. For a bot installed in `/home/container`, the file is `/home/container/.env`. Enter the token after `TOKEN=`, save, then restart. Keep the file out of Git and shared downloads.
+
+The bot checks `TOKEN`, `BOT_TOKEN`, and `DISCORD_TOKEN` in that order. Nonempty panel values take priority over the file. Only the separate `npm run deploy` script also needs `CLIENT_ID`.

@@ -2,11 +2,13 @@ import { Client, GatewayIntentBits, Collection, REST, Routes, Events, MessageFla
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { requireBotConfig } from './src/utils/botConfig.js';
 import { getGuildConfig, filePath } from './src/utils/database.js';
 import { handleVoiceInteraction, handleVoiceMessage } from './src/voice/handlers.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+const { token } = requireBotConfig();
 
 const client = new Client({
     intents: [
@@ -102,7 +104,7 @@ client.once(Events.ClientReady, async () => {
     }
 
     // --- COMMAND REGISTRATION ---
-    const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
+    const rest = new REST({ version: '10' }).setToken(token);
     try {
         await rest.put(
             Routes.applicationCommands(client.user.id),
@@ -124,4 +126,10 @@ client.once(Events.ClientReady, async () => {
     }
 });
 
-client.login(process.env.TOKEN);
+try {
+    await client.login(token);
+} catch (error) {
+    if (error.code !== 'TokenInvalid') throw error;
+    console.error('Discord rejected the configured token. Check that TOKEN contains the current bot token from the Discord Developer Portal.');
+    process.exitCode = 1;
+}
