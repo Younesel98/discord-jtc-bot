@@ -33,7 +33,7 @@ export default {
                 },
                 {
                     name: '🔎 `/setjointocreate status`',
-                    value: 'Check the saved lobby and whether the bot uses MySQL or a local file.',
+                    value: 'Shows which voice channel creates temporary rooms.',
                     inline: false
                 },
                 {

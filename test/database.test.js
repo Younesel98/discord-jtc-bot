@@ -27,7 +27,10 @@ function command(database, sub, accessible = true) {
         guild: { id: guildId, channels: { cache } },
         options: { getSubcommand: () => sub, getChannel: () => lobby },
         deferReply: payload => assert.equal(payload.flags, MessageFlags.Ephemeral),
-        editReply: message => message
+        editReply: message => {
+            assert.doesNotMatch(message, /storage|mysql|database\.json/i);
+            return message;
+        }
     }, { database });
 }
 
@@ -35,13 +38,13 @@ test('setup reports private status, detects missing lobbies and preserves rooms 
     const dataDir = directory(t);
     const db = await openDatabase({ dataDir });
     assert.match(await command(db, 'status'), /No lobby configured/);
-    assert.match(await command(db, 'set'), /database.json/);
+    assert.match(await command(db, 'set'), new RegExp(lobby.id));
     assert.match(await command(db, 'set'), /already configured/);
     await db.registerRoom(guildId, room, owner);
     await db.close();
 
     const reboot = await openDatabase({ dataDir });
-    assert.match(await command(reboot, 'status'), new RegExp(lobby.id));
+    assert.equal(await command(reboot, 'status'), `Lobby **<#${lobby.id}>**`);
     assert.match(await command(reboot, 'status', false), /Check my access/);
     assert.match(await command(reboot, 'reset'), /Removed/);
     assert.equal(await reboot.getGuildConfig(guildId), null);
@@ -93,7 +96,7 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
     const second = await openDatabase({ dataDir, mysql });
     assert.equal(await second.getGuildConfig(guildId), null);
     assert.equal(await second.getRoom(guildId, room), null);
-    assert.match(await command(second, 'set'), /MySQL/);
+    assert.match(await command(second, 'set'), new RegExp(lobby.id));
     await second.setGuildConfig(otherGuild, { enabled: false });
     await second.registerRoom(guildId, room, owner);
     await Promise.all([
@@ -107,9 +110,8 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
 
     const freshDir = directory(t);
     const third = await openDatabase({ dataDir: freshDir, mysql });
-    const status = await command(third, 'status');
-    assert.match(status, /MySQL/);
-    assert.match(status, new RegExp(lobby.id));
+    assert.equal(third.name, 'MySQL');
+    assert.equal(await command(third, 'status'), `Lobby **<#${lobby.id}>**`);
     assert.deepEqual(await third.getGuildConfig(otherGuild), { enabled: false });
     const restored = await third.getRoom(guildId, room);
     assert.equal(restored.ownerId, otherGuild);

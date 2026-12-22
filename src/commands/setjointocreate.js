@@ -19,7 +19,7 @@ export default {
         .addSubcommand(subcommand =>
             subcommand
                 .setName('status')
-                .setDescription('Check the saved lobby and storage type')
+                .setDescription('Show the current Join-to-Create lobby')
         )
         .addSubcommand(subcommand =>
             subcommand
@@ -43,7 +43,7 @@ export default {
                     ? `Lobby **<#${trigger}>**`
                     : `I can’t find the saved voice channel \`${trigger}\`. Check my access or reset the lobby.`;
             }
-            return interaction.editReply(`${status}\nStorage **${db.name}**`);
+            return interaction.editReply(status);
         }
 
         if (sub === 'reset') {
@@ -62,6 +62,6 @@ export default {
             categoryId: channel.parentId,
             channelNameTemplate: "{username}'s VC"
         });
-        return interaction.editReply(`Saved <#${channel.id}> as the Join-to-Create lobby in **${db.name}**.`);
+        return interaction.editReply(`Saved <#${channel.id}> as the Join-to-Create lobby.`);
     }
 };

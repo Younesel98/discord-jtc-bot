@@ -32,7 +32,7 @@ Keep the bot settings in a separate **MySQL 8** database so replacing the bot fo
 2. Back up the live `database.json` and your private `.env` before updating. To import the existing settings, make sure the file is available at the bot's usual data location on its **first MySQL startup**. If the host already removed it, you can set the lobby once in Discord after connecting.
 3. Keep your existing `TOKEN`. Add `BOT_STORAGE=mysql` and either `MYSQL_URL` with the private `mysql://` URL or all the connection fields below. Use persistent bot environment variables, or a private `.env` beside `index.js` if that file survives redeploys. Keep all database credentials together in one place.
 4. Deploy the latest code and install the dependencies with `npm ci`. Start the bot with `npm start`. Check for `[JTC] Storage in use MySQL` in the startup log.
-5. Run `/setjointocreate status` in Discord. Confirm it says **MySQL**. If needed, run `/setjointocreate set` and select the lobby. Redeploy and check the status again.
+5. Run `/setjointocreate status` in Discord to check the lobby. If needed, run `/setjointocreate set` and select the lobby. After redeploying, check that the same lobby appears.
 
 | Bot setting | Private database detail |
 | --- | --- |
