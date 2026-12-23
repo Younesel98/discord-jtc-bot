@@ -56,6 +56,9 @@ export default {
             return interaction.editReply('A lobby is already configured. Use `/setjointocreate status` to check it or `/setjointocreate reset` to change it.');
         }
         const channel = options.getChannel('channel', true);
+        if (await db.getRoom(guild.id, channel.id)) {
+            return interaction.editReply('Choose a permanent voice channel as the lobby.');
+        }
         await db.setGuildConfig(guild.id, {
             enabled: true,
             triggerChannels: [channel.id],

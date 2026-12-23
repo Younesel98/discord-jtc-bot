@@ -478,3 +478,93 @@ test('Administrator permission never bypasses room ownership for text or panel c
     assert.equal((await getRoom()).ownerId, owner.id);
     assert.ok((await getRoom()).restrictions.Connect);
 });
+
+test('lock and hide suspend stale category grants and restore the exact room permissions', async t => {
+    const { owner, guest, third, channel, overwrite } = await fixture(t);
+    channel.parent.permissionOverwrites.cache.delete(role);
+    await text(owner, '.v permit ' + third.id);
+    assert.ok(channel.permissionsFor(guest).has('Connect'));
+    assert.match((await text(owner, '.v lock')).content, /locked/);
+    assert.equal(channel.permissionsFor(guest).has('Connect'), false);
+    await interact(owner, 'hide');
+    assert.equal(channel.permissionsFor(guest).has('ViewChannel'), false);
+    assert.ok(channel.permissionsFor(third).has(['Connect', 'ViewChannel']));
+    await interact(owner, 'unhide');
+    assert.ok(channel.permissionsFor(guest).has('ViewChannel'));
+    assert.equal(channel.permissionsFor(guest).has('Connect'), false);
+    await text(owner, '.v unlock');
+    assert.ok(overwrite(role).allow.has(['Connect', 'ViewChannel']));
+    assert.ok(channel.permissionsFor(guest).has('Connect'));
+});
+
+test('a quick reconnect shares room creation while another member can still create a room', async t => {
+    const { guest, third, guild, client } = await fixture(t);
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    const created = [], moved = [], panels = [];
+    guild.channels.create = async () => {
+        const id = '40000000000000000' + (created.length + 1);
+        created.push(id);
+        if (created.length === 1) {
+            started.resolve();
+            await release.promise;
+        }
+        return { id, guild, type: 2, send: async () => panels.push(id) };
+    };
+    guild.members.edit = async (id, { channel }) => {
+        moved.push(id);
+        guild.voiceStates.cache.get(id).channelId = channel.id;
+    };
+    const enter = member => {
+        member.voice.channelId = trigger;
+        return voice.execute({ channelId: null }, member.voice, client);
+    };
+    const first = enter(guest);
+    await started.promise;
+    guest.voice.channelId = null;
+    await voice.execute({ channel: guild.channels.cache.get(trigger) }, guest.voice, client);
+    const again = enter(guest);
+    await enter(third);
+    release.resolve();
+    await Promise.all([first, again]);
+    assert.equal(created.length, 2);
+    assert.deepEqual(moved, [third.id, guest.id]);
+    assert.deepEqual(panels, [created[1], created[0]]);
+    assert.equal(guest.voice.channelId, created[0]);
+    for (const id of created) await db.removeRoom(server, id);
+});
+
+test('obsolete or failed moves discard the empty room and release the join guard', async t => {
+    const { guest, guild, client } = await fixture(t);
+    const id = '400000000000000003';
+    let attempts = 0, deleted = 0, sent = 0;
+    t.mock.method(console, 'error', () => {});
+    guild.channels.create = async () => {
+        if (++attempts === 1) guest.voice.channelId = roomId;
+        return { id, guild, type: 2, delete: async () => deleted++, send: async () => sent++ };
+    };
+    guild.members.edit = async () => {
+        if (attempts === 2) throw new Error('Move failed');
+        guest.voice.channelId = id;
+    };
+    for (let i = 1; i <= 3; i++) {
+        guest.voice.channelId = trigger;
+        await voice.execute({ channelId: null }, guest.voice, client);
+        if (i === 1) assert.equal(guest.voice.channelId, roomId);
+        if (i <= 2) assert.equal(await db.getRoom(server, id), null);
+    }
+    assert.equal(deleted, 2);
+    assert.equal(sent, 1);
+    assert.equal(guest.voice.channelId, id);
+    await db.removeRoom(server, id);
+});
+
+test('a role grant left open by Discord prevents a lock confirmation and a positive Info status', async t => {
+    const { owner, channel } = await fixture(t);
+    t.mock.method(channel.permissionOverwrites, 'set', async () => channel);
+    const reply = await interact(owner, 'lock');
+    assert.equal(reply.flags, MessageFlags.Ephemeral);
+    assert.match(reply.content, /still have access/);
+    const info = await interact(owner, 'info');
+    assert.equal(info.embeds[0].fields.find(field => field.name === 'Locked').value, 'No');
+});

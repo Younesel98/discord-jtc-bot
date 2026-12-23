@@ -63,23 +63,37 @@ export function grantCoOwnerAccess(overwrites, room) {
     return grants;
 }
 
-// A role's explicit allow takes precedence over an @everyone deny. Temporarily
-// suspend inherited allows for this flag, leaving member permits and staff alone.
+// Unsynced rooms can have different overwrites from their current category.
+function ordinaryGrant(channel, rule, flag) {
+    if (rule.type !== OverwriteType.Role || rule.id === channel.guild.id || !rule.allow.has(flag, false)) return false;
+    const role = channel.guild.roles.cache.get(rule.id);
+    return !role?.permissions.has('ManageChannels') && role?.tags?.botId !== channel.guild.client.user.id;
+}
+
+export function restricted(channel, flag) {
+    const rules = channel.permissionOverwrites.cache;
+    return permissionValue(rules.get(channel.guild.id), flag) === false &&
+        !rules.some(rule => ordinaryGrant(channel, rule, flag));
+}
+
 export function changeAccess(channel, room, flag, restrict) {
     const { guild } = channel;
     const overwrites = editablePermissions(channel, room);
     const restrictions = { ...room.restrictions };
-    const affected = restrictions[flag] ?? { roles: [] };
     const everyone = guild.roles.everyone.id;
-    const value = restrict ? false : categoryValue(channel, everyone, flag);
+    const affected = restrictions[flag] ?? { roles: [] };
+    if (restrict && !restrictions[flag]) {
+        affected.everyone = permissionValue(overwrites.get(everyone), flag);
+    }
+    // Older saved locks had no snapshot of the original @everyone overwrite.
+    const hasSnapshot = Object.hasOwn(affected, 'everyone');
+    const original = hasSnapshot ? affected.everyone : categoryValue(channel, everyone, flag);
+    const value = restrict ? false : original;
     setPermissions(overwrites, everyone, { [flag]: value }, OverwriteType.Role);
 
     if (restrict) {
         for (const rule of channel.permissionOverwrites.cache.values()) {
-            if (rule.type !== OverwriteType.Role || rule.id === everyone) continue;
-            if (!rule.allow.has(flag, false) || categoryValue(channel, rule.id, flag) !== true) continue;
-            const role = guild.roles.cache.get(rule.id);
-            if (role?.permissions.has('ManageChannels') || role?.tags?.botId === guild.client.user.id) continue;
+            if (!ordinaryGrant(channel, rule, flag)) continue;
             setPermissions(overwrites, rule.id, { [flag]: null }, OverwriteType.Role);
             if (!affected.roles.includes(rule.id)) affected.roles.push(rule.id);
         }
@@ -94,11 +108,12 @@ export function changeAccess(channel, room, flag, restrict) {
         restrictions[flag] = affected;
     } else {
         for (const id of affected.roles) {
-            if (permissionValue(overwrites.get(id), flag) !== null) continue;
-            setPermissions(overwrites, id, { [flag]: categoryValue(channel, id, flag) }, OverwriteType.Role);
+            if (!guild.roles.cache.has(id) || permissionValue(overwrites.get(id), flag) !== null) continue;
+            const previous = hasSnapshot ? true : categoryValue(channel, id, flag);
+            setPermissions(overwrites, id, { [flag]: previous }, OverwriteType.Role);
         }
         if (affected.botId && permissionValue(overwrites.get(affected.botId), flag) === true) {
-            setPermissions(overwrites, affected.botId, { [flag]: categoryValue(channel, affected.botId, flag) });
+            setPermissions(overwrites, affected.botId, { [flag]: hasSnapshot ? null : categoryValue(channel, affected.botId, flag) });
         }
         delete restrictions[flag];
     }
@@ -147,7 +162,5 @@ export function changeBlacklist(channel, room, action, targetId) {
 
 export function roomLocked(channel, room) {
     const everyoneId = channel.guild.roles.everyone.id;
-    const denied = permissionValue(channel.permissionOverwrites.cache.get(everyoneId), 'Connect') === false;
-    // A category can deny @everyone but still allow a verified role to join.
-    return denied && (Boolean(room.restrictions?.Connect) || categoryValue(channel, everyoneId, 'Connect') !== false);
+    return restricted(channel, 'Connect') && (Boolean(room.restrictions?.Connect) || categoryValue(channel, everyoneId, 'Connect') !== false);
 }

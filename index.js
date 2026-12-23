@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { requireBotConfig } from './src/utils/botConfig.js';
+import { forgetDeletedRoom, recoverRooms } from './src/voice/cleanup.js';
 import { openDatabase } from './src/utils/database.js';
 import { handleVoiceInteraction, handleVoiceMessage } from './src/voice/handlers.js';
 
@@ -81,6 +82,11 @@ client.on(Events.MessageCreate, message => {
     handleVoiceMessage(message).catch(error => console.error('Voice command reply failed:', error));
 });
 
+client.on(Events.ChannelDelete, forgetDeletedRoom);
+client.on(Events.GuildAvailable, guild => {
+    if (client.isReady()) void recoverRooms(guild);
+});
+
 // Client Ready Event & Command Registration
 client.once(Events.ClientReady, async () => {
     console.log(`Logged in as ${client.user.tag} and fully operational!`);
@@ -93,6 +99,7 @@ client.once(Events.ClientReady, async () => {
 
     // Report the same settings used by the voice event and setup command.
     for (const [guildId, guild] of client.guilds.cache) {
+        void recoverRooms(guild);
         let config;
         try {
             config = await client.database.getGuildConfig(guildId);

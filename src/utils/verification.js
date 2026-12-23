@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { ChannelType, EmbedBuilder, MessageFlags, PermissionFlagsBits as Permissions } from 'discord.js';
 
 // Resolve every ID in the current guild. Roles, channel access and hierarchy
@@ -26,8 +27,23 @@ export function checkVerification(guild, config) {
     return { logChannel };
 }
 
+const pending = new Map();
+
+async function sendLog(channel, embed, interactionId) {
+    // A lost HTTP response can follow a successful post. Reuse the same
+    // Discord nonce on the retry so the staff channel gets a single message.
+    const payload = { embeds: [embed], nonce: interactionId, enforceNonce: true };
+    try {
+        return await channel.send(payload);
+    } catch (error) {
+        if (error.status >= 400 && error.status < 500 && error.status !== 429) throw error;
+        await delay(500);
+        return channel.send(payload);
+    }
+}
+
 export async function verifyMember(interaction, { addGirlRole = false } = {}) {
-    const { guild, user } = interaction;
+    const { guild } = interaction;
     const input = interaction.options.getString('user').trim();
     const id = input.match(/^<@!?(\d{17,20})>$/)?.[1] ?? input;
     if (!guild || !/^\d{17,20}$/.test(id)) {
@@ -38,6 +54,21 @@ export async function verifyMember(interaction, { addGirlRole = false } = {}) {
     if (!interaction.memberPermissions?.has(Permissions.ManageRoles)) {
         return interaction.editReply('You need Manage Roles to verify members.');
     }
+    // Both commands edit the same role list. Read fresh member data only
+    // after the preceding change to this particular member has finished.
+    const key = `${guild.id}:${id}`;
+    const previous = pending.get(key) ?? Promise.resolve();
+    const next = previous.catch(() => {}).then(() => applyVerification(interaction, id, addGirlRole));
+    pending.set(key, next);
+    try {
+        return await next;
+    } finally {
+        if (pending.get(key) === next) pending.delete(key);
+    }
+}
+
+async function applyVerification(interaction, id, addGirlRole) {
+    const { guild, user } = interaction;
     const config = await guild.client.database.getVerification(guild.id);
     if (!config?.verified) {
         return interaction.editReply('Ask the server owner or an administrator to configure verification with `/setverification set`.');
@@ -90,19 +121,17 @@ export async function verifyMember(interaction, { addGirlRole = false } = {}) {
     const changes = added.map(role => `Added <@&${role}>`);
     if (removeUnverified) changes.push(`Removed <@&${unverified}>`);
     const summary = changes.join('\n');
-    await interaction.editReply(`✨ **Verification complete** for ${member.user}\n${summary}`);
 
     const color = addGirlRole ? 0xff73fa : 0x57f287;
-    const warn = content => interaction.followUp({ content, flags: MessageFlags.Ephemeral });
+    let welcome;
     if (added.includes(verified)) {
-        const welcome = new EmbedBuilder()
+        welcome = new EmbedBuilder()
             .setColor(color)
             .setTitle('✨ Verification successful!')
             .setDescription(`You have been verified in **${guild.name}** by ${user.tag}.`)
             .setThumbnail(guild.iconURL())
             .setFooter({ text: 'Welcome to the community!' })
             .setTimestamp();
-        await member.send({ embeds: [welcome] }).catch(() => warn('I could not send the welcome DM.'));
     }
 
     const log = new EmbedBuilder()
@@ -114,5 +143,22 @@ export async function verifyMember(interaction, { addGirlRole = false } = {}) {
             { name: 'Role changes', value: summary }
         )
         .setTimestamp();
-    await logChannel.send({ embeds: [log] }).catch(() => warn('I could not post the verification log.'));
+    // These deliveries are independent. A failed reply or blocked DM must
+    // never suppress the audit log or imply that the role update failed.
+    const [logged, replied, welcomed] = await Promise.allSettled([
+        sendLog(logChannel, log, interaction.id),
+        interaction.editReply(`✨ **Verification complete** for ${member.user}\n${summary}`),
+        welcome && member.send({ embeds: [welcome] })
+    ]);
+    const warnings = [];
+    if (logged.status === 'rejected') {
+        console.error('Verification log delivery failed', guild.id, member.id, logged.reason?.code);
+        warnings.push('I could not post the verification log.');
+    }
+    if (replied.status === 'rejected') warnings.push(`Verification completed for ${member.user}.`);
+    if (welcomed.status === 'rejected') warnings.push('I could not send the welcome DM.');
+    if (warnings.length) {
+        await interaction.followUp({ content: warnings.join('\n'), flags: MessageFlags.Ephemeral })
+            .catch(() => console.error('Could not deliver verification notice', interaction.id));
+    }
 }

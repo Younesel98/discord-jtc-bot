@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ChannelType, MessageFlags } from 'discord.js';
+import { ChannelType, Collection, MessageFlags } from 'discord.js';
 import { createConnection } from 'mysql2/promise';
+import { forgetDeletedRoom, openingRooms, recoverRooms } from '../src/voice/cleanup.js';
 import setup from '../src/commands/setjointocreate.js';
 import { readBotConfig } from '../src/utils/botConfig.js';
 import { openDatabase } from '../src/utils/database.js';
@@ -49,6 +50,8 @@ test('setup reports private status, detects missing lobbies and preserves rooms 
     assert.match(await command(reboot, 'reset'), /Removed/);
     assert.equal(await reboot.getGuildConfig(guildId), null);
     assert.equal((await reboot.getRoom(guildId, room)).ownerId, owner);
+    await reboot.registerRoom(guildId, lobby.id, owner);
+    assert.match(await command(reboot, 'set'), /permanent voice channel/);
     await reboot.close();
 });
 
@@ -122,10 +125,80 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
     assert.deepEqual(await third.getGuildConfig(otherGuild), { enabled: false });
     assert.equal(await third.getVerification(guildId), null);
     assert.deepEqual(await third.getVerification(otherGuild), otherSettings);
+    assert.deepEqual(await third.listRoomIds(guildId), [room]);
+    assert.deepEqual(await third.listRoomIds(otherGuild), []);
     const restored = await third.getRoom(guildId, room);
     assert.equal(restored.ownerId, otherGuild);
     assert.deepEqual(restored.coOwners, [otherGuild]);
     assert.equal(restored.antiAbuse, true);
     assert.equal(existsSync(join(freshDir, 'database.json')), false);
+    await recoverRooms({
+        id: guildId, available: true, client: { database: third, isReady: () => true },
+        voiceStates: { cache: new Collection() },
+        channels: { cache: new Collection(), fetch: async () => { throw Object.assign(new Error(), { code: 10003 }); } }
+    });
+    assert.equal(await third.getRoom(guildId, room), null);
+    assert.equal(await command(third, 'status'), `Lobby **<#${lobby.id}>**`);
     await third.close();
+});
+
+test('recovery only deletes empty registered voice rooms and confirmed stale records', async t => {
+    const db = await openDatabase({ dataDir: directory(t) });
+    const [busy, missing, forbidden, unrelated, opening, text] = Array.from({ length: 6 }, (_, i) => '60000000000000000' + i);
+    await db.setGuildConfig(guildId, { enabled: true, triggerChannels: [lobby.id] });
+    for (const id of [busy, missing, forbidden, room, lobby.id, opening, text]) {
+        await db.registerRoom(guildId, id, owner);
+    }
+    const deleted = [];
+    const channels = new Collection();
+    const guild = {
+        id: guildId, available: true, client: { database: db, isReady: () => true },
+        channels: { cache: channels, fetch: async id => {
+            throw Object.assign(new Error(), { code: id === missing ? 10003 : 50001 });
+        } }
+    };
+    for (const id of [busy, room, lobby.id, unrelated, opening, text]) {
+        channels.set(id, { guild, id, type: id === text ? ChannelType.GuildText : ChannelType.GuildVoice,
+            delete: async () => deleted.push(id) });
+    }
+    await recoverRooms(guild);
+    guild.available = false;
+    guild.voiceStates = { cache: new Collection([[owner, { channelId: busy }]]) };
+    await recoverRooms(guild);
+    assert.deepEqual(deleted, []);
+    guild.available = true;
+    openingRooms.add(opening);
+    t.after(() => openingRooms.delete(opening));
+    const errors = t.mock.method(console, 'error', () => {});
+    await recoverRooms(guild, 2);
+    assert.deepEqual(deleted, [room]);
+    assert.equal(errors.mock.callCount(), 1);
+    assert.equal(await db.getRoom(guildId, missing), null);
+    assert.equal(await db.getRoom(guildId, room), null);
+    for (const id of [busy, forbidden, lobby.id, opening, text]) {
+        assert.equal((await db.getRoom(guildId, id)).ownerId, owner);
+    }
+    await forgetDeletedRoom(channels.get(busy));
+    assert.equal(await db.getRoom(guildId, busy), null);
+    await db.close();
+});
+
+test('a member arriving during recovery prevents deletion of their room', async t => {
+    const db = await openDatabase({ dataDir: directory(t) });
+    await db.registerRoom(guildId, room, owner);
+    const guild = {
+        id: guildId, available: true, client: { database: db, isReady: () => true },
+        voiceStates: { cache: new Collection() }, channels: { cache: new Collection() }
+    };
+    let deleted = false;
+    guild.channels.cache.set(room, { guild, id: room, type: ChannelType.GuildVoice, delete: async () => { deleted = true; } });
+    t.mock.method(db, 'getGuildConfig', async () => {
+        guild.voiceStates.cache.set(owner, { channelId: room });
+        return null;
+    });
+    await recoverRooms(guild);
+    assert.equal(guild.voiceStates.cache.size, 1);
+    assert.equal(deleted, false);
+    assert.ok(await db.getRoom(guildId, room));
+    await db.close();
 });

@@ -1,17 +1,9 @@
 import { ChannelType, PermissionFlagsBits } from 'discord.js';
 import { initialPermissions, roomLocked } from '../voice/permissions.js';
+import { openingRooms, removeIfEmpty, retryCleanup } from '../voice/cleanup.js';
 import { voicePanel } from '../voice/views.js';
 
-async function removeIfEmpty(client, channel) {
-    if (channel.members.size) return;
-    try {
-        await channel.delete();
-    } catch (error) {
-        // Keep the registration if Discord still has the room.
-        if (error.code !== 10003) throw error;
-    }
-    await client.database.removeRoom(channel.guild.id, channel.id);
-}
+const joins = new Map();
 
 async function createRoom(client, trigger, member, config) {
     const { guild, parent } = trigger;
@@ -24,19 +16,31 @@ async function createRoom(client, trigger, member, config) {
         permissionOverwrites: [...initialPermissions(parent, member.id).values()]
     });
 
+    openingRooms.add(room.id);
     try {
         // Register before moving. The move itself generates another voice event.
         await client.database.registerRoom(guild.id, room.id, member.id);
-        if (member.voice.channelId !== trigger.id) {
-            await removeIfEmpty(client, room);
-            return;
+        if (member.voice.channelId === trigger.id) {
+            await member.voice.setChannel(room);
+            return room;
         }
-        await member.voice.setChannel(room);
     } catch (error) {
-        await removeIfEmpty(client, room);
+        await removeIfEmpty(client, room, { justCreated: true });
         throw error;
+    } finally {
+        openingRooms.delete(room.id);
     }
+    await removeIfEmpty(client, room, { justCreated: true });
+}
 
+async function openRoom(client, current, member, config) {
+    const key = `${current.guild.id}:${member.id}`;
+    if (joins.has(key)) return joins.get(key);
+    // Only the first join moves the member and posts a panel.
+    const task = createRoom(client, current, member, config).finally(() => joins.delete(key));
+    joins.set(key, task);
+    const room = await task;
+    if (!room) return;
     await room.send({
         content: `Welcome <@${member.id}>! Your room is ready.`,
         allowedMentions: { users: [member.id] },
@@ -79,6 +83,7 @@ export default {
                 if (room) await removeIfEmpty(client, previous);
             } catch (error) {
                 console.error('Could not clean up temporary room:', error);
+                retryCleanup(previous.guild);
             }
         }
 
@@ -87,7 +92,7 @@ export default {
             const config = await client.database.getGuildConfig(current.guild.id);
             if (member.voice.channelId !== current.id) return;
             if (config?.enabled && config.triggerChannels?.includes(current.id)) {
-                if (!member.user.bot) await createRoom(client, current, member, config);
+                if (!member.user.bot) await openRoom(client, current, member, config);
             } else {
                 await protectRoom(client, current, member);
             }

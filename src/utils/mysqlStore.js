@@ -65,6 +65,10 @@ export async function openMysqlStore(options, readLegacy) {
     return {
         name: 'MySQL',
         close: () => pool.end(),
+        async listRoomIds(guildId) {
+            const [rows] = await pool.execute('SELECT record_key FROM jtc_records WHERE guild_id = ?', [guildId]);
+            return rows.map(row => row.record_key);
+        },
         async get(guildId, key) {
             const [rows] = await pool.execute(select, [guildId, key]);
             return rows[0]?.payload ?? null;

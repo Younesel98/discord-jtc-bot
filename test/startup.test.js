@@ -31,6 +31,8 @@ test('startup preserves the database and only registers global commands', async 
     await import('../index.js');
     t.after(() => client.destroy());
     assert.equal((await client.database.getGuildConfig(guildId)).enabled, true);
+    assert.equal(client.listenerCount(Events.ChannelDelete), 1);
+    assert.equal(client.listenerCount(Events.GuildAvailable), 1);
     const appId = '100000000000000001';
     client.user = { id: appId, tag: 'test', setPresence() {} };
     client.guilds.cache.set(guildId, { id: guildId, name: 'Test' });
@@ -53,6 +55,7 @@ test('startup preserves the database and only registers global commands', async 
         assert.equal(message.flags, MessageFlags.Ephemeral);
         const first = message.embeds[0];
         const text = [first.description, ...first.fields.map(field => field.value)].join('\n');
+        assert.match(text, /notify.*confirm/);
         for (const command of requests[0].body) {
             const subs = command.options.filter(option => option.type === ApplicationCommandOptionType.Subcommand);
             const names = subs.length ? subs.map(sub => command.name + ' ' + sub.name) : [command.name];

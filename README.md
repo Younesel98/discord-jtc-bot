@@ -1,6 +1,6 @@
 # Discord Join-to-Create bot
 
-Join the configured lobby to create a voice room. Open the new room's chat for the control panel. Button replies are private. The bot deletes the room when the last member leaves.
+Join the configured lobby to create a voice room. Open the new room's chat for the control panel. Button replies are private. The bot deletes the room when the last member leaves. On startup and when a server becomes available again, it checks registered rooms, closes empty ones and removes records for confirmed deletions. It skips occupied rooms and the configured lobby.
 
 Server owners and members with Discord’s **Administrator** permission can use all slash commands. Only the room owner and co-owners can manage a temporary room through the bot, even when a server administrator is present.
 
@@ -12,11 +12,15 @@ Server owners and members with Discord’s **Administrator** permission can use 
 - Use **Info** or `.v info` to check the owner, capacity and protection settings.
 - Use **Claim** or `.v claim` when the owner has left. Only the owner can transfer the room or change co-owners.
 - Use **Permit all** to let the current members rejoin after locking the room. It skips bots and blacklisted members.
-- **Lock** and **Hide** temporarily suspend ordinary role grants inherited from the category. Explicit member permits and grants to roles with Manage Channels stay in place. **Unlock** and **Show** restore category defaults.
+- **Lock** and **Hide** temporarily suspend ordinary role grants on the room, even if the category has since changed. Explicit member permits and grants to roles with Manage Channels stay in place. **Unlock** and **Show** restore the previous room grants.
 - Co-owners retain access to locked and hidden rooms, including when added after the room was restricted. Explicit member denies and blacklists still apply. Removing a co-owner removes their temporary access and keeps any separate permit.
 - **Anti-abuse** checks members as they enter. Members with effective Manage Channels permission, including administrators, are exempt from automatic disconnection.
 - **Reset** or `.v reset` restores default permissions and removes custom permits and rejections. It retains the owner, co-owners and blacklist. To clear the blacklist separately, use `.v bl clear`.
 - The panel asks for confirmation before resetting permissions or clearing a list. Text commands take effect immediately.
+
+## Announcements
+
+Administrators can use `/mssg` to send a plain message or turn on `designed` for an embed. Typed mentions stay silent. To notify people, choose `@here` or `@everyone` in `notify`, check the destination and draft in the private preview, then confirm within 60 seconds. Cancelling or ignoring the preview sends nothing.
 
 ## Server setup
 
@@ -42,7 +46,9 @@ Give the bot **Manage Roles** and put its role above the selected roles. Choose 
 - Run `/setverification set` again to replace the settings. Include all roles you want to keep. Omitting an optional role clears that selection.
 - Server owners and administrators can use `/setverification reset` to disable verification. Existing member roles and voice settings stay unchanged.
 
-Staff with **Manage Roles** can use `/verify` and `/verifygirl` with a mention or member ID. Their highest role must be above the roles they change. The bot checks the role change before announcing success. It sends a welcome DM only when it adds the verified role. Each log identifies the staff member, verified member and role changes.
+Staff with **Manage Roles** can use `/verify` and `/verifygirl` with a mention or member ID. Their highest role must be above the roles they change. The bot checks the role change before announcing success. It sends a welcome DM only when it adds the verified role. Each log identifies the staff member, verified member and role changes. The bot retries a transient staff log failure once, even if the private reply or welcome DM fails.
+
+Run one bot process per token. The bot coordinates simultaneous verification requests and lobby joins per member and server within that process.
 
 ## FadeHost setup for redeploys
 

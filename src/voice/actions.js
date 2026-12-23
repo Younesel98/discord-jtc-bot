@@ -1,6 +1,6 @@
 import {
     changeAccess, changeBlacklist, changeOwner, editablePermissions,
-    grantCoOwnerAccess, initialPermissions, setPermissions
+    grantCoOwnerAccess, initialPermissions, restricted, setPermissions
 } from './permissions.js';
 import { commandGuide, listMembers, roomInfo, voicePanel } from './views.js';
 
@@ -68,9 +68,10 @@ async function execute(member, channelId, action, value) {
     async function applyPermissions(overwrites, settings = {}) {
         const previous = [...channel.permissionOverwrites.cache.values()];
         const coOwnerGrants = grantCoOwnerAccess(overwrites, { ...room, ...settings });
-        await channel.permissionOverwrites.set([...overwrites.values()]);
+        const updated = await channel.permissionOverwrites.set([...overwrites.values()]);
         try {
             await save({ ...settings, coOwnerGrants });
+            return updated;
         } catch (error) {
             await channel.permissionOverwrites.set(previous);
             throw error;
@@ -126,9 +127,12 @@ async function execute(member, channelId, action, value) {
             const flag = access ? 'Connect' : 'ViewChannel';
             const restrict = action === 'lock' || action === 'hide';
             const { overwrites, settings } = changeAccess(channel, room, flag, restrict);
-            await applyPermissions(overwrites, settings);
-            if (access) return restrict ? '🔒 Room locked.' : '🔓 Default join permissions restored.';
-            return restrict ? 'Room hidden from @everyone.' : 'Default visibility restored.';
+            const updated = await applyPermissions(overwrites, settings);
+            if (restrict && !restricted(updated, flag)) {
+                return 'Some roles still have access. Check the room permissions and try again.';
+            }
+            if (access) return restrict ? '🔒 Room locked.' : '🔓 Previous join permissions restored.';
+            return restrict ? 'Room hidden from @everyone.' : 'Previous visibility restored.';
         }
         case 'permit':
         case 'permitall': {

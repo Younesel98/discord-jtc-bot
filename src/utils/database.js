@@ -21,6 +21,9 @@ function openFileStore(filePath) {
         name: 'database.json',
         filePath,
         async close() {},
+        async listRoomIds(guildId) {
+            return Object.keys(readFile(filePath).temporaryChannels?.[guildId] ?? {});
+        },
         async get(guildId, key) {
             const db = readFile(filePath);
             const collection = collections.get(key);
@@ -61,6 +64,7 @@ export async function openDatabase({ dataDir, mysql } = {}) {
         getVerification: guildId => store.get(guildId, 'verification'),
         setVerification: (guildId, config) => store.change(guildId, 'verification', () => config),
         removeVerification: guildId => store.change(guildId, 'verification', () => null),
+        listRoomIds: async guildId => (await store.listRoomIds(guildId)).filter(id => /^\d{17,20}$/.test(id)),
         getRoom: (guildId, channelId) => store.get(guildId, channelId),
         registerRoom: (guildId, channelId, ownerId) => store.change(guildId, channelId, () => ({
             ownerId, coOwners: [], blacklist: [], antiAbuse: false, createdAt: Date.now()

@@ -33,7 +33,7 @@ function slashGuide() {
             },
             {
                 name: '📣 Announcements · Administrator',
-                value: '`/mssg` Post a message as the bot. Choose a channel and enter your content. Add a title or turn on `designed` for an embed. Mentions can notify members.'
+                value: '`/mssg` Post a message as the bot. Choose a channel and enter your content. Add a title or turn on `designed` for an embed. Typed mentions are silent. To ping @here or @everyone, select `notify` and confirm the private preview within 60 seconds.'
             }
         );
 }

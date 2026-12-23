@@ -45,12 +45,13 @@ function fixture(t, initialRoles, result = 'success', id = server, settings = co
         assert.equal(method, 'PATCH');
         edits.push(body.roles);
         if (result === 'denied') throw new Error('Missing permissions');
-        return { ...raw, roles: result === 'incomplete' ? [...body.roles, unverified] : body.roles };
+        raw.roles = result === 'incomplete' ? [...body.roles, unverified] : body.roles;
+        return { ...raw };
     };
     t.mock.method(GuildMember.prototype, 'send', async message => dms.push(message));
     guild.channels.cache.get(logChannel).send = async message => logs.push(message);
     const interaction = {
-        guild, user: { id: owner, tag: 'admin' }, memberPermissions: new PermissionsBitField(Flags.ManageRoles),
+        id: '900000000000000001', guild, user: { id: owner, tag: 'admin' }, memberPermissions: new PermissionsBitField(Flags.ManageRoles),
         options: { getString: () => `<@!${user.id}>` },
         deferReply: async options => assert.equal(options.flags, MessageFlags.Ephemeral),
         editReply: async content => replies.push(content)
@@ -253,4 +254,45 @@ test('Administrator permission includes both verification commands', async t => 
         assert.match(replies[0], /Verification complete/);
         assert.equal(logs.length, 1);
     }
+});
+
+for (const first of [verify, verifyGirl]) {
+    test('overlapping verifications preserve both roles when ' + first.data.name + ' runs first', async t => {
+        const { interaction, edits, dms, logs } = fixture(t, [unverified, other]);
+        const second = first === verify ? verifyGirl : verify;
+        await Promise.all([
+            first.execute(interaction),
+            second.execute({ ...interaction, id: '900000000000000002' })
+        ]);
+        assert.deepEqual(edits.at(-1), [other, verified, girl]);
+        assert.equal(dms.length, 1);
+        assert.equal(edits.length, first === verify ? 2 : 1);
+        assert.equal(logs.length, edits.length);
+    });
+}
+
+test('an unavailable reply and closed DMs do not suppress the verification log', async t => {
+    const { interaction, edits, logs } = fixture(t, [unverified]);
+    interaction.editReply = async () => { throw new Error('Reply failed'); };
+    t.mock.method(GuildMember.prototype, 'send', async () => { throw new Error('DMs closed'); });
+    const notices = [];
+    interaction.followUp = async response => notices.push(response);
+    await verify.execute(interaction);
+    assert.equal(edits.length, 1);
+    assert.equal(logs.length, 1);
+    assert.match(notices[0].content, /welcome DM/);
+});
+
+test('a transient staff log failure retries with a stable nonce without repeating roles or DMs', async t => {
+    const { interaction, guild, edits, dms } = fixture(t, [unverified]);
+    const attempts = [];
+    guild.channels.cache.get(config.logChannel).send = async payload => {
+        attempts.push(payload);
+        if (attempts.length === 1) throw new Error('Timeout');
+    };
+    await verify.execute(interaction);
+    assert.equal(attempts.length, 2);
+    assert.ok(attempts.every(item => item.nonce === interaction.id && item.enforceNonce));
+    assert.equal(edits.length, 1);
+    assert.equal(dms.length, 1);
 });

@@ -79,9 +79,9 @@ const voiceTopics = {
                 name: 'Privacy · Room owner and co-owners',
                 value: [
                     '`.v lock` Block ordinary joins while keeping explicit permits.',
-                    '`.v unlock` Restore default join permissions.',
+                    '`.v unlock` Restore previous join permissions.',
                     '`.v hide` Hide the room from ordinary members.',
-                    '`.v unhide` Restore default visibility. The panel calls this **Show**.'
+                    '`.v unhide` Restore previous visibility. The panel calls this **Show**.'
                 ].join('\n')
             },
             {
