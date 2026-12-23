@@ -80,8 +80,10 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
     writeFileSync(path, '{');
     await assert.rejects(openDatabase({ dataDir, mysql }), /invalid database.json/);
     const saved = { enabled: true, triggerChannels: [lobby.id] };
+    const verification = { verified: '400000000000000001', logChannel: '400000000000000002' };
     const original = JSON.stringify({
         guilds: { [guildId]: saved },
+        verification: { [guildId]: verification },
         temporaryChannels: { [guildId]: { [room]: { ownerId: owner, blacklist: [], antiAbuse: false } } }
     });
     writeFileSync(path, original);
@@ -95,6 +97,11 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
 
     const second = await openDatabase({ dataDir, mysql });
     assert.equal(await second.getGuildConfig(guildId), null);
+    assert.deepEqual(await second.getVerification(guildId), verification);
+    assert.equal(await second.getVerification(otherGuild), null);
+    const otherSettings = { verified: '500000000000000001', logChannel: '500000000000000002' };
+    await second.setVerification(otherGuild, otherSettings);
+    await second.removeVerification(guildId);
     assert.equal(await second.getRoom(guildId, room), null);
     assert.match(await command(second, 'set'), new RegExp(lobby.id));
     await second.setGuildConfig(otherGuild, { enabled: false });
@@ -113,6 +120,8 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
     assert.equal(third.name, 'MySQL');
     assert.equal(await command(third, 'status'), `Lobby **<#${lobby.id}>**`);
     assert.deepEqual(await third.getGuildConfig(otherGuild), { enabled: false });
+    assert.equal(await third.getVerification(guildId), null);
+    assert.deepEqual(await third.getVerification(otherGuild), otherSettings);
     const restored = await third.getRoom(guildId, room);
     assert.equal(restored.ownerId, otherGuild);
     assert.deepEqual(restored.coOwners, [otherGuild]);

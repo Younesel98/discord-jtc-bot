@@ -11,6 +11,7 @@ function readFile(filePath) {
 
 // Keep the existing file layout and atomic rename for local installations.
 function openFileStore(filePath) {
+    const collections = new Map([['lobby', 'guilds'], ['verification', 'verification']]);
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
     if (!fs.existsSync(filePath)) {
         fs.writeFileSync(filePath, JSON.stringify({ guilds: {}, temporaryChannels: {} }), { flag: 'wx' });
@@ -22,16 +23,16 @@ function openFileStore(filePath) {
         async close() {},
         async get(guildId, key) {
             const db = readFile(filePath);
-            const value = key === 'lobby' ? db.guilds?.[guildId] : db.temporaryChannels?.[guildId]?.[key];
+            const collection = collections.get(key);
+            const value = collection ? db[collection]?.[guildId] : db.temporaryChannels?.[guildId]?.[key];
             return value ?? null;
         },
         async change(guildId, key, update) {
             const db = readFile(filePath);
-            db.guilds ??= {};
+            const collection = collections.get(key);
             db.temporaryChannels ??= {};
-            const lobby = key === 'lobby';
-            const records = lobby ? db.guilds : (db.temporaryChannels[guildId] ??= {});
-            const id = lobby ? guildId : key;
+            const records = collection ? (db[collection] ??= {}) : (db.temporaryChannels[guildId] ??= {});
+            const id = collection ? guildId : key;
             const next = update(records[id] ?? null);
             if (next === null) delete records[id];
             else records[id] = next;
@@ -57,6 +58,9 @@ export async function openDatabase({ dataDir, mysql } = {}) {
         getGuildConfig: guildId => store.get(guildId, 'lobby'),
         setGuildConfig: (guildId, config) => store.change(guildId, 'lobby', saved => ({ ...saved, ...config })),
         removeGuildConfig: guildId => store.change(guildId, 'lobby', () => null),
+        getVerification: guildId => store.get(guildId, 'verification'),
+        setVerification: (guildId, config) => store.change(guildId, 'verification', () => config),
+        removeVerification: guildId => store.change(guildId, 'verification', () => null),
         getRoom: (guildId, channelId) => store.get(guildId, channelId),
         registerRoom: (guildId, channelId, ownerId) => store.change(guildId, channelId, () => ({
             ownerId, coOwners: [], blacklist: [], antiAbuse: false, createdAt: Date.now()

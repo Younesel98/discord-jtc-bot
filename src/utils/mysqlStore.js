@@ -29,6 +29,9 @@ async function importOnce(connection, readLegacy) {
     for (const [guildId, config] of Object.entries(legacy.guilds ?? {})) {
         await connection.execute(insert, [guildId, 'lobby', JSON.stringify(config)]);
     }
+    for (const [guildId, config] of Object.entries(legacy.verification ?? {})) {
+        await connection.execute(insert, [guildId, 'verification', JSON.stringify(config)]);
+    }
     for (const [guildId, rooms] of Object.entries(legacy.temporaryChannels ?? {})) {
         for (const [id, room] of Object.entries(rooms)) {
             await connection.execute(insert, [guildId, id, JSON.stringify(room)]);

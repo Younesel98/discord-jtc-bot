@@ -12,13 +12,18 @@ export default {
             .setDescription('Here is a complete list of all available commands and what they do:')
             .addFields(
                 {
+                    name: '⚙️ `/setverification`',
+                    value: 'Server owners can choose roles and a log channel with `set`, review them with `status`, or disable verification with `reset`.',
+                    inline: false
+                },
+                {
                     name: '🛡️ `/verify`',
-                    value: 'Verifies a user by tag or ID, grants the verified role, removes the unverified role, sends a welcome DM, and logs the action.',
+                    value: 'Verifies a member by mention or ID, removes the unverified role if configured, sends a welcome DM and logs the role changes.',
                     inline: false
                 },
                 {
                     name: '🌸 `/verifygirl`',
-                    value: 'Verifies a female user or adds the girl role (even if already verified), handles roles dynamically, sends a welcome DM, and logs the action.',
+                    value: 'Also gives the configured girl role. Already verified members can receive the extra role without a second welcome DM.',
                     inline: false
                 },
                 {

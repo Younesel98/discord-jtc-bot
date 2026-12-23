@@ -1,29 +1,46 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Client, Guild, GuildMember, MessageFlags } from 'discord.js';
+import { Client, Guild, GuildMember, MessageFlags, PermissionsBitField, PermissionFlagsBits as Flags } from 'discord.js';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openDatabase } from '../src/utils/database.js';
+import setup from '../src/commands/setverification.js';
 import verify from '../src/commands/verify.js';
 import verifyGirl from '../src/commands/verifygirl.js';
 
-const verified = '771838689416314880';
-const unverified = '1384479870309896202';
-const girl = '771838806390210641';
+const config = {
+    verified: '100000000000000002', unverified: '100000000000000003',
+    girl: '100000000000000004', logChannel: '100000000000000005'
+};
+const { verified, unverified, girl } = config;
+const owner = '200000000000000003';
+const bot = '200000000000000002';
+const botRole = '100000000000000008';
 const other = '100000000000000009';
 const server = '100000000000000001';
 const user = { id: '200000000000000001', username: 'member', discriminator: '0' };
 
-function fixture(t, initialRoles, result = 'success') {
+function fixture(t, initialRoles, result = 'success', id = server, settings = config) {
     const client = new Client({ intents: [] });
     t.after(() => client.destroy());
-    client.user = { id: '200000000000000002' };
+    client.database = { getVerification: async guildId => guildId === id ? settings : null };
+    const { verified, unverified, girl, logChannel } = settings;
+    const permissions = Flags.ManageRoles | Flags.ViewChannel | Flags.SendMessages | Flags.EmbedLinks;
     const guild = new Guild(client, {
-        id: server, name: 'Test', channels: [],
-        roles: [server, verified, unverified, girl, other].map(id => ({ id, name: id, permissions: '0' }))
+        id, name: 'Test', owner_id: owner,
+        channels: [{ id: logChannel, type: 0, name: 'staff', permission_overwrites: [] }],
+        roles: [id, verified, unverified, girl, other, botRole].map((roleId, position) => ({
+            id: roleId, name: roleId, position, permissions: roleId === botRole ? String(permissions) : '0'
+        })),
+        members: [{ user: { id: bot, username: 'bot', bot: true, discriminator: '0' }, roles: [botRole] }]
     });
-    client.guilds.cache.set(server, guild);
+    client.guilds.cache.set(id, guild);
+    client.user = guild.members.cache.get(bot).user;
     const replies = [], edits = [], dms = [], logs = [];
     const raw = { user, roles: initialRoles, joined_at: new Date().toISOString() };
     client.rest.request = async ({ fullRoute, method, body }) => {
-        assert.equal(fullRoute, `/guilds/${server}/members/${user.id}`);
+        assert.equal(fullRoute, `/guilds/${id}/members/${user.id}`);
         if (method === 'GET') return raw;
         assert.equal(method, 'PATCH');
         edits.push(body.roles);
@@ -31,14 +48,29 @@ function fixture(t, initialRoles, result = 'success') {
         return { ...raw, roles: result === 'incomplete' ? [...body.roles, unverified] : body.roles };
     };
     t.mock.method(GuildMember.prototype, 'send', async message => dms.push(message));
-    guild.channels.cache.set('772513872274915328', { send: async message => logs.push(message) });
+    guild.channels.cache.get(logChannel).send = async message => logs.push(message);
     const interaction = {
-        guild, user: { id: '200000000000000003', tag: 'admin' },
+        guild, user: { id: owner, tag: 'admin' }, memberPermissions: new PermissionsBitField(Flags.ManageRoles),
         options: { getString: () => `<@!${user.id}>` },
         deferReply: async options => assert.equal(options.flags, MessageFlags.Ephemeral),
         editReply: async content => replies.push(content)
     };
-    return { interaction, replies, edits, dms, logs };
+    async function configure(sub, values = settings, actor = owner) {
+        return setup.execute({
+            ...interaction, user: { id: actor },
+            options: {
+                getSubcommand: () => sub,
+                getRole: key => values[key] ? { id: values[key] } : null,
+                getChannel: () => ({ id: values.logChannel })
+            },
+            reply: payload => {
+                assert.equal(payload.flags, MessageFlags.Ephemeral);
+                return payload.content;
+            },
+            editReply: message => message
+        });
+    }
+    return { guild, interaction, replies, edits, dms, logs, configure };
 }
 
 for (const command of [verify, verifyGirl]) {
@@ -83,4 +115,115 @@ test('verifygirl adds the missing role without sending a second welcome DM', asy
     assert.deepEqual(edits, [[other, verified, girl]]);
     assert.equal(logs.length, 1);
     assert.equal(dms.length, 0);
+});
+
+test('staff cannot use the bot to grant a higher role but can change roles below their own', async t => {
+    const { guild, interaction, replies, edits } = fixture(t, [unverified]);
+    interaction.user = { id: '200000000000000005', tag: 'staff' };
+    interaction.member = { roles: { highest: guild.roles.cache.get(verified) } };
+    await verifyGirl.execute(interaction);
+    assert.match(replies.pop(), /highest role/);
+    assert.equal(edits.length, 0);
+    interaction.member.roles.highest = guild.roles.cache.get(other);
+    await verifyGirl.execute(interaction);
+    assert.deepEqual(edits, [[verified, girl]]);
+});
+
+async function localDatabase(t) {
+    const dataDir = mkdtempSync(join(tmpdir(), 'jtc-verification-'));
+    t.after(() => rmSync(dataDir, { recursive: true, force: true }));
+    return { dataDir, db: await openDatabase({ dataDir }) };
+}
+
+test('two servers keep separate verification roles and logs after restart, independent of lobby resets', async t => {
+    const { dataDir, db } = await localDatabase(t);
+    const second = {
+        verified: '300000000000000002', unverified: '300000000000000003',
+        girl: '300000000000000004', logChannel: '300000000000000005'
+    };
+    const a = fixture(t, [unverified]);
+    const b = fixture(t, [second.unverified], 'success', '300000000000000001', second);
+    a.guild.client.database = b.guild.client.database = db;
+    const lobby = { enabled: true, triggerChannels: [other] };
+    await db.setGuildConfig(server, lobby);
+    await verify.execute(a.interaction);
+    assert.match(a.replies[0], /setverification set/);
+    assert.equal(a.edits.length, 0);
+    assert.match(await a.configure('set'), /settings saved/);
+    assert.match(await b.configure('status'), /not configured/);
+    assert.match(await b.configure('set'), /settings saved/);
+    await db.removeGuildConfig(server);
+    await db.close();
+
+    const reboot = await openDatabase({ dataDir });
+    a.guild.client.database = b.guild.client.database = reboot;
+    assert.deepEqual(await reboot.getVerification(server), config);
+    assert.deepEqual(await reboot.getVerification(b.guild.id), second);
+    assert.match(await b.configure('status'), new RegExp(second.logChannel));
+    await verify.execute(a.interaction);
+    assert.deepEqual(a.edits, [[verified]]);
+    assert.equal(a.logs.length, 1);
+    assert.equal(b.logs.length, 0);
+    await verifyGirl.execute(b.interaction);
+    assert.deepEqual(b.edits, [[second.verified, second.girl]]);
+    assert.equal(b.logs.length, 1);
+    assert.equal(a.logs.length, 1);
+    await reboot.setGuildConfig(server, lobby);
+    await a.configure('reset');
+    assert.equal(await reboot.getVerification(server), null);
+    assert.deepEqual(await reboot.getVerification(b.guild.id), second);
+    assert.deepEqual(await reboot.getGuildConfig(server), lobby);
+    await reboot.close();
+});
+
+test('only the owner can configure, inspect or reset settings and invalid choices preserve the previous setup', async t => {
+    const { db } = await localDatabase(t);
+    const { guild, configure } = fixture(t, []);
+    guild.client.database = db;
+    await configure('set');
+    for (const sub of ['set', 'status', 'reset']) {
+        assert.match(await configure(sub, config, user.id), /Only the server owner/);
+    }
+    assert.match(await configure('set', { ...config, girl: verified }), /different role/);
+    for (const id of [server, '300000000000000008']) {
+        assert.match(await configure('set', { ...config, verified: id }), /existing member roles/);
+    }
+    assert.match(await configure('set', { ...config, girl: botRole }), /above/);
+    assert.match(await configure('set', { ...config, logChannel: '300000000000000009' }), /log text channel/);
+    guild.roles.cache.get(other).permissions = new PermissionsBitField(Flags.Administrator);
+    assert.match(await configure('set', { ...config, verified: other }), /administrator roles/);
+    assert.deepEqual(await db.getVerification(server), config);
+});
+
+test('replacing settings clears omitted roles and keeps ordinary verification available', async t => {
+    const { db } = await localDatabase(t);
+    const { guild, configure, interaction, edits, replies, logs } = fixture(t, [unverified]);
+    guild.client.database = db;
+    await configure('set');
+    await configure('set', { verified, logChannel: config.logChannel });
+    assert.deepEqual(await db.getVerification(server), { ...config, unverified: null, girl: null });
+    await verifyGirl.execute(interaction);
+    assert.match(replies[0], /set the girl role/);
+    assert.equal(edits.length, 0);
+    await verify.execute(interaction);
+    assert.deepEqual(edits, [[unverified, verified]]);
+    assert.equal(logs.length, 1);
+});
+
+test('permissions and deleted roles or log channels are checked before editing members', async t => {
+    const { guild, interaction, replies, edits, logs, dms } = fixture(t, [unverified]);
+    interaction.memberPermissions = new PermissionsBitField();
+    await verify.execute(interaction);
+    assert.match(replies.pop(), /Manage Roles/);
+    interaction.memberPermissions = new PermissionsBitField(Flags.ManageRoles);
+    guild.roles.cache.delete(girl);
+    await verifyGirl.execute(interaction);
+    assert.match(replies.pop(), /existing member roles/);
+    guild.channels.cache.get(config.logChannel).permissionsFor = () => new PermissionsBitField(Flags.ViewChannel);
+    await verify.execute(interaction);
+    assert.match(replies.pop(), /embed links/);
+    guild.channels.cache.delete(config.logChannel);
+    await verify.execute(interaction);
+    assert.match(replies.pop(), /log text channel/);
+    assert.equal(edits.length + dms.length + logs.length, 0);
 });

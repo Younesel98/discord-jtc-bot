@@ -42,7 +42,7 @@ test('startup preserves the database and only registers global commands', async 
     assert.equal(requests[0].method, 'PUT');
     assert.equal(requests[0].fullRoute, Routes.applicationCommands(appId));
     assert.deepEqual(requests[0].body.map(cmd => cmd.name).sort(),
-        ['help', 'mssg', 'setjointocreate', 'verify', 'verifygirl']);
+        ['help', 'mssg', 'setjointocreate', 'setverification', 'verify', 'verifygirl']);
     const setup = requests[0].body.find(cmd => cmd.name === 'setjointocreate');
     assert.deepEqual(setup.options.map(option => option.name).sort(), ['reset', 'set', 'status']);
     assert.equal(readFileSync(path, 'utf8'), before);
