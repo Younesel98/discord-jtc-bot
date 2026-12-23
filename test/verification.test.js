@@ -176,7 +176,7 @@ test('two servers keep separate verification roles and logs after restart, indep
     await reboot.close();
 });
 
-test('administrators can set and review verification but only the owner can disable it', async t => {
+test('administrators can configure, review and reset verification', async t => {
     const { db } = await localDatabase(t);
     const { guild, configure, interaction } = fixture(t, []);
     guild.client.database = db;
@@ -186,9 +186,8 @@ test('administrators can set and review verification but only the owner can disa
     assert.match(await configure('status', config, user.id), new RegExp(config.logChannel));
     const updated = { ...config, girl: null };
     await configure('set', updated, user.id);
-    assert.match(await configure('reset', config, user.id), /Only the server owner can reset/);
     assert.deepEqual(await db.getVerification(server), updated);
-    await configure('reset');
+    assert.match(await configure('reset', config, user.id), /Verification disabled/);
     assert.equal(await db.getVerification(server), null);
 });
 
@@ -242,4 +241,16 @@ test('permissions and deleted roles or log channels are checked before editing m
     await verify.execute(interaction);
     assert.match(replies.pop(), /log text channel/);
     assert.equal(edits.length + dms.length + logs.length, 0);
+});
+
+test('Administrator permission includes both verification commands', async t => {
+    for (const command of [verify, verifyGirl]) {
+        const { guild, interaction, replies, logs } = fixture(t, [unverified]);
+        interaction.user = { id: '200000000000000005', tag: 'admin' };
+        interaction.memberPermissions = new PermissionsBitField(Flags.Administrator);
+        interaction.member = { roles: { highest: guild.roles.cache.get(other) } };
+        await command.execute(interaction);
+        assert.match(replies[0], /Verification complete/);
+        assert.equal(logs.length, 1);
+    }
 });

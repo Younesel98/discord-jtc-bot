@@ -2,6 +2,8 @@
 
 Join the configured lobby to create a voice room. Open the new room's chat for the control panel. Button replies are private. The bot deletes the room when the last member leaves.
 
+Server owners and members with Discord’s **Administrator** permission can use all slash commands. Only the room owner and co-owners can manage a temporary room through the bot, even when a server administrator is present.
+
 ## Room controls
 
 - Use `/help` to browse the private guide. **Slash** covers server commands and setup. **Rooms**, **Access** and **Ownership** explain the voice controls and who can use them.
@@ -38,7 +40,7 @@ Give the bot **Manage Roles** and put its role above the selected roles. Choose 
 
 - Owners and administrators can use `/setverification status` to privately review the selections and any permission problems.
 - Run `/setverification set` again to replace the settings. Include all roles you want to keep. Omitting an optional role clears that selection.
-- Only the server owner can use `/setverification reset` to disable verification. Existing member roles and voice settings stay unchanged.
+- Server owners and administrators can use `/setverification reset` to disable verification. Existing member roles and voice settings stay unchanged.
 
 Staff with **Manage Roles** can use `/verify` and `/verifygirl` with a mention or member ID. Their highest role must be above the roles they change. The bot checks the role change before announcing success. It sends a welcome DM only when it adds the verified role. Each log identifies the staff member, verified member and role changes.
 

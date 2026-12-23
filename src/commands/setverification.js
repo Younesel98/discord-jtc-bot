@@ -29,7 +29,7 @@ export default {
             .addRoleOption(option => option.setName('girl')
                 .setDescription('Extra role to give with /verifygirl')))
         .addSubcommand(sub => sub.setName('status').setDescription('Check this server’s roles and log channel'))
-        .addSubcommand(sub => sub.setName('reset').setDescription('Disable verification without changing member roles (server owner only)')),
+        .addSubcommand(sub => sub.setName('reset').setDescription('Disable verification without changing member roles')),
 
     async execute(interaction) {
         const { guild, user, options } = interaction;
@@ -37,9 +37,6 @@ export default {
             return interaction.reply({ content: 'Only the server owner or an administrator can configure verification.', flags: MessageFlags.Ephemeral });
         }
         const sub = options.getSubcommand();
-        if (sub === 'reset' && guild.ownerId !== user.id) {
-            return interaction.reply({ content: 'Only the server owner can reset verification.', flags: MessageFlags.Ephemeral });
-        }
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const db = guild.client.database;
         if (sub === 'reset') {

@@ -454,3 +454,27 @@ test('help tabs explain all voice commands and match the in-room guide', async t
         assert.ok(lines.some(line => pattern.test(line)), cmd);
     }
 });
+
+test('Administrator permission never bypasses room ownership for text or panel controls', async t => {
+    const { owner, guest, third, guild, getRoom, messages } = await fixture(t);
+    const staff = guild.roles.cache.get(role);
+    staff.permissions = staff.permissions.add(Flags.Administrator);
+    assert.ok(guest.permissions.has(Flags.Administrator));
+    const before = await getRoom();
+    assert.match((await text(guest, '.v panel')).content, /Only the owner/);
+    assert.equal(messages.length, 1);
+    assert.match((await interact(guest, 'lock')).content, /Only the owner/);
+    assert.match((await text(guest, '.v cowner add ' + third.id)).content, /Only the room owner/);
+    assert.match((await interact(guest, 'transfer', 'picker', third.id)).content, /Only the room owner/);
+    assert.match((await interact(guest, 'claim')).content, /still in/);
+    assert.deepEqual(await getRoom(), before);
+
+    await text(owner, '.v cowner add ' + guest.id);
+    assert.match((await text(guest, '.v lock')).content, /locked/);
+    assert.match((await interact(guest, 'transfer')).content, /Only the room owner/);
+    assert.match((await text(guest, '.v cowner clear')).content, /Only the room owner/);
+    await text(owner, '.v cowner remove ' + guest.id);
+    assert.match((await interact(guest, 'unlock')).content, /Only the owner/);
+    assert.equal((await getRoom()).ownerId, owner.id);
+    assert.ok((await getRoom()).restrictions.Connect);
+});

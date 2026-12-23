@@ -5,7 +5,7 @@ function slashGuide() {
     return new EmbedBuilder()
         .setColor(0x5865f2)
         .setTitle('📖 Command guide')
-        .setDescription('Use `/help` to open this private guide. Choose **Rooms**, **Access** or **Ownership** below for voice commands.')
+        .setDescription('Use `/help` to open this private guide. Choose **Rooms**, **Access** or **Ownership** below for voice commands. Server administrators can use every slash command. Only room owners and co-owners can manage temporary rooms.')
         .addFields(
             {
                 name: '🔊 Join-to-Create · Manage Server',
@@ -20,7 +20,7 @@ function slashGuide() {
                 value: [
                     '`/setverification set` Choose the verified role and staff log channel. This replaces the previous setup, so reselect any optional unverified and girl roles you want to keep.',
                     '`/setverification status` Review the roles, log channel and permission issues.',
-                    '`/setverification reset` Only the server owner can disable verification. Members keep their current roles.'
+                    '`/setverification reset` Disable verification for this server. Members keep their current roles.'
                 ].join('\n')
             },
             {
