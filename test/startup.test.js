@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Client, Events, REST, Routes } from 'discord.js';
+import { ApplicationCommandOptionType, Client, Events, MessageFlags, REST, Routes } from 'discord.js';
 
 test('startup preserves the database and only registers global commands', async t => {
     const directory = mkdtempSync(join(tmpdir(), 'jtc-startup-'));
@@ -45,5 +45,29 @@ test('startup preserves the database and only registers global commands', async 
         ['help', 'mssg', 'setjointocreate', 'setverification', 'verify', 'verifygirl']);
     const setup = requests[0].body.find(cmd => cmd.name === 'setjointocreate');
     assert.deepEqual(setup.options.map(option => option.name).sort(), ['reset', 'set', 'status']);
+    await t.test('private help covers every registered command and routes topic buttons', async () => {
+        const dispatch = client.listeners(Events.InteractionCreate)[0];
+        let message;
+        const capture = payload => { message = JSON.parse(JSON.stringify(payload)); };
+        await dispatch({ isChatInputCommand: () => true, commandName: 'help', reply: capture });
+        assert.equal(message.flags, MessageFlags.Ephemeral);
+        const first = message.embeds[0];
+        const text = [first.description, ...first.fields.map(field => field.value)].join('\n');
+        for (const command of requests[0].body) {
+            const subs = command.options.filter(option => option.type === ApplicationCommandOptionType.Subcommand);
+            const names = subs.length ? subs.map(sub => command.name + ' ' + sub.name) : [command.name];
+            for (const name of names) assert.ok(text.includes('`/' + name + '`'), name);
+        }
+
+        const buttons = message.components[0].components;
+        assert.equal(buttons.length, 4);
+        for (const button of [...buttons.slice(1), buttons[0]]) {
+            await dispatch({ customId: button.custom_id, update: capture });
+            const selected = message.components[0].components.filter(item => item.disabled);
+            assert.deepEqual(selected.map(item => item.custom_id), [button.custom_id]);
+            assert.doesNotMatch(JSON.stringify(message.embeds), /storage|mysql|database\.json/i);
+        }
+        assert.deepEqual(message.embeds[0], first);
+    });
     assert.equal(readFileSync(path, 'utf8'), before);
 });

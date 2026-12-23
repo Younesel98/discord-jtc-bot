@@ -1,68 +1,73 @@
-import { SlashCommandBuilder, EmbedBuilder } from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle, EmbedBuilder, MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { commandGuide } from '../voice/views.js';
+
+function slashGuide() {
+    return new EmbedBuilder()
+        .setColor(0x5865f2)
+        .setTitle('📖 Command guide')
+        .setDescription('Use `/help` to open this private guide. Choose **Rooms**, **Access** or **Ownership** below for voice commands.')
+        .addFields(
+            {
+                name: '🔊 Join-to-Create · Manage Server',
+                value: [
+                    '`/setjointocreate set` Choose a voice lobby. Joining it creates a temporary room and moves you into it.',
+                    '`/setjointocreate status` Find the current lobby.',
+                    '`/setjointocreate reset` Stop creating rooms. Existing rooms close when empty. Reset before choosing a different lobby.'
+                ].join('\n')
+            },
+            {
+                name: '⚙️ Verification setup · Server owner',
+                value: [
+                    '`/setverification set` Choose the verified role and staff log channel. This replaces the previous setup, so reselect any optional unverified and girl roles you want to keep.',
+                    '`/setverification status` Review the roles, log channel and permission issues.',
+                    '`/setverification reset` Disable verification. Members keep their current roles.'
+                ].join('\n')
+            },
+            {
+                name: '🛡️ Verify members · Manage Roles',
+                value: [
+                    '`/verify` Give the verified role and remove the unverified role if configured.',
+                    '`/verifygirl` Also give the configured girl role, even if the member is already verified.',
+                    'Mention a member or enter their ID. Your role must be above the roles you change. Both commands log changes and send a welcome DM only when adding the verified role.'
+                ].join('\n')
+            },
+            {
+                name: '📣 Announcements · Administrator',
+                value: '`/mssg` Post a message as the bot. Choose a channel and enter your content. Add a title or turn on `designed` for an embed. Mentions can notify members.'
+            }
+        );
+}
+
+const pages = new Map([
+    ['slash', 'Slash'],
+    ['rooms', 'Rooms'],
+    ['access', 'Access'],
+    ['ownership', 'Ownership']
+]);
+
+function guide(page) {
+    const embed = page === 'slash' ? slashGuide() : commandGuide(page);
+    const buttons = Array.from(pages, ([id, label]) =>
+        new ButtonBuilder()
+            .setCustomId(`help:${id}`)
+            .setLabel(label)
+            .setStyle(id === page ? ButtonStyle.Primary : ButtonStyle.Secondary)
+            .setDisabled(id === page)
+    );
+    return { embeds: [embed], components: [new ActionRowBuilder().addComponents(buttons)] };
+}
 
 export default {
     data: new SlashCommandBuilder()
         .setName('help')
-        .setDescription('Displays this interactive help menu with all available bot commands.'),
+        .setDescription('Browse slash commands, voice controls and the permissions needed to use them.'),
 
-    async execute(interaction) {
-        const helpEmbed = new EmbedBuilder()
-            .setColor(0x57f287)
-            .setTitle('🤖 Bot Commands & Help Menu')
-            .setDescription('Here is a complete list of all available commands and what they do:')
-            .addFields(
-                {
-                    name: '⚙️ `/setverification`',
-                    value: 'Server owners can choose roles and a log channel with `set`, review them with `status`, or disable verification with `reset`.',
-                    inline: false
-                },
-                {
-                    name: '🛡️ `/verify`',
-                    value: 'Verifies a member by mention or ID, removes the unverified role if configured, sends a welcome DM and logs the role changes.',
-                    inline: false
-                },
-                {
-                    name: '🌸 `/verifygirl`',
-                    value: 'Also gives the configured girl role. Already verified members can receive the extra role without a second welcome DM.',
-                    inline: false
-                },
-                {
-                    name: '✉️ `/mssg`',
-                    value: 'Sends an announcement or embed to a channel.',
-                    inline: false
-                },
-                {
-                    name: '🔊 `/setjointocreate set`',
-                    value: 'Sets up the Join-to-Create voice channel system.',
-                    inline: false
-                },
-                {
-                    name: '🔎 `/setjointocreate status`',
-                    value: 'Shows which voice channel creates temporary rooms.',
-                    inline: false
-                },
-                {
-                    name: '🔇 `/setjointocreate reset`',
-                    value: 'Resets and removes the Join-to-Create voice channel configuration.',
-                    inline: false
-                },
-                {
-                    name: '🎙️ Voice controls',
-                    value: 'Join a temporary room and open its chat for buttons. Use `.v help` for text commands. Owners and co-owners can repost the controls with `.v panel`.',
-                    inline: false
-                },
-                {
-                    name: '❓ `/help`',
-                    value: 'Displays this interactive help menu with all available bot commands.',
-                    inline: false
-                }
-            )
-            .setFooter({
-                text: `Requested by ${interaction.user.tag}`,
-                iconURL: interaction.user.displayAvatarURL({ dynamic: true })
-            })
-            .setTimestamp();
+    execute(interaction) {
+        return interaction.reply({ ...guide('slash'), flags: MessageFlags.Ephemeral });
+    },
 
-        await interaction.reply({ embeds: [helpEmbed], ephemeral: true });
+    handleButton(interaction) {
+        const page = interaction.customId.slice('help:'.length);
+        return interaction.update(guide(pages.has(page) ? page : 'slash'));
     }
 };

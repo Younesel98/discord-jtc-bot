@@ -61,6 +61,8 @@ client.on(Events.InteractionCreate, async interaction => {
     try {
         if (interaction.customId?.startsWith('vc:')) {
             await handleVoiceInteraction(interaction);
+        } else if (interaction.customId?.startsWith('help:')) {
+            await client.commands.get('help').handleButton(interaction);
         } else if (interaction.isChatInputCommand()) {
             const command = client.commands.get(interaction.commandName);
             if (command) await command.execute(interaction, client);

@@ -4,7 +4,8 @@ Join the configured lobby to create a voice room. Open the new room's chat for t
 
 ## Room controls
 
-- Use `.v help` for the full command list. All existing `.v` commands still work.
+- Use `/help` to browse the private guide. **Slash** covers server commands and setup. **Rooms**, **Access** and **Ownership** explain the voice controls and who can use them.
+- Use `.v help` while connected to a temporary room to post the full voice command guide in chat.
 - Use `.v panel` as the owner or a co-owner to post the panel again, including in rooms created before the update.
 - Use **Info** or `.v info` to check the owner, capacity and protection settings.
 - Use **Claim** or `.v claim` when the owner has left. Only the owner can transfer the room or change co-owners.

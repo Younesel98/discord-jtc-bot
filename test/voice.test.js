@@ -432,3 +432,25 @@ test('anti-abuse respects channel managers and admins in locked or full rooms', 
     await voice.execute({ channelId: trigger }, guest.voice, client);
     assert.equal(guest.voice.channelId, null, 'ordinary users are still blocked');
 });
+
+test('help tabs explain all voice commands and match the in-room guide', async t => {
+    const { default: help } = await import('../src/commands/help.js');
+    const { guest } = await fixture(t);
+    const guide = (await text(guest, '.v help')).embeds[0].toJSON();
+    const fields = [];
+    for (const topic of ['rooms', 'access', 'ownership']) {
+        const page = await help.handleButton({ customId: 'help:' + topic, update: payload => payload });
+        fields.push(...page.embeds[0].toJSON().fields);
+    }
+    assert.deepEqual(fields, guide.fields);
+    const lines = fields.flatMap(field => field.value.split('\n'));
+    const commands = [
+        'help', 'info', 'stats', 'owner', 'claim', 'panel', 'name', 'status', 'limit', 'reset',
+        'lock', 'unlock', 'hide', 'unhide', 'permit', 'permitall', 'reject', 'antiabuse', 'transfer',
+        'bl add', 'bl remove', 'bl list', 'bl clear', 'cowner add', 'cowner remove', 'cowner list', 'cowner clear'
+    ];
+    for (const cmd of commands) {
+        const pattern = new RegExp('`\\.v ' + cmd + '(?: [^`]+)?` .+');
+        assert.ok(lines.some(line => pattern.test(line)), cmd);
+    }
+});
