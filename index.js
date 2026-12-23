@@ -1,7 +1,8 @@
-import { Client, GatewayIntentBits, Collection, REST, Routes, Events, MessageFlags } from 'discord.js';
+import { Client, GatewayIntentBits, Events, MessageFlags } from 'discord.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { loadCommands, publishCommands } from './src/utils/commands.js';
 import { requireBotConfig } from './src/utils/botConfig.js';
 import { forgetDeletedRoom, recoverRooms } from './src/voice/cleanup.js';
 import { openDatabase } from './src/utils/database.js';
@@ -21,26 +22,11 @@ const client = new Client({
     ]
 });
 
-client.commands = new Collection();
+client.commands = await loadCommands();
 client.database = await openDatabase({ dataDir, mysql });
 console.log('[JTC] Storage in use', client.database.filePath || client.database.name);
 
-// 1. Load Slash Commands (/ commands)
-const commands = [];
-const commandsPath = path.join(__dirname, 'src/commands');
-if (fs.existsSync(commandsPath)) {
-    const commandFiles = fs.readdirSync(commandsPath).filter(file => file.endsWith('.js'));
-    for (const file of commandFiles) {
-        const commandModule = await import(`./src/commands/${file}`);
-        const command = commandModule.default;
-        if (command?.data) {
-            client.commands.set(command.data.name, command);
-            commands.push(command.data.toJSON());
-        }
-    }
-}
-
-// 2. Load Events from src/events
+// Load Events from src/events
 const eventsPath = path.join(__dirname, 'src/events');
 if (fs.existsSync(eventsPath)) {
     const eventFiles = fs.readdirSync(eventsPath).filter(file => file.endsWith('.js'));
@@ -114,16 +100,11 @@ client.once(Events.ClientReady, async () => {
         }
     }
 
-    // --- COMMAND REGISTRATION ---
-    const rest = new REST({ version: '10' }).setToken(token);
     try {
-        await rest.put(
-            Routes.applicationCommands(client.user.id),
-            { body: commands }
-        );
-        console.log('✅ Global commands updated.');
+        const changed = await publishCommands(client.rest, client.user.id, client.commands);
+        console.log(changed ? 'Global commands updated.' : 'Global commands already current.');
     } catch (error) {
-        console.error('Failed to register commands:', error);
+        console.error('Could not sync global commands', error.code ?? error.name);
     }
 });
 

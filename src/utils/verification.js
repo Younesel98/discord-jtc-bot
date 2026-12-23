@@ -3,7 +3,7 @@ import { ChannelType, EmbedBuilder, MessageFlags, PermissionFlagsBits as Permiss
 
 // Resolve every ID in the current guild. Roles, channel access and hierarchy
 // can change after setup, so run the same checks before editing a member.
-export function checkVerification(guild, config) {
+export function checkRoles(guild, config) {
     const roles = [config.verified, config.unverified, config.girl].filter(Boolean);
     if (new Set(roles).size !== roles.length) {
         return { error: 'Choose a different role for each verification setting.' };
@@ -19,12 +19,22 @@ export function checkVerification(guild, config) {
         }
         if (!role.editable) return { error: `Move my bot role above <@&${id}> in the server role list.` };
     }
+    return {};
+}
+
+export function checkLogChannel(guild, config) {
+    const bot = guild.members.me;
     const logChannel = guild.channels.cache.get(config.logChannel);
     const needed = [Permissions.ViewChannel, Permissions.SendMessages, Permissions.EmbedLinks];
-    if (logChannel?.type !== ChannelType.GuildText || !logChannel.permissionsFor(bot)?.has(needed)) {
+    if (!bot || logChannel?.type !== ChannelType.GuildText || !logChannel.permissionsFor(bot)?.has(needed)) {
         return { error: 'Choose a log text channel where I can view the channel, send messages and embed links.' };
     }
     return { logChannel };
+}
+
+export function checkVerification(guild, config) {
+    const roles = checkRoles(guild, config);
+    return roles.error ? roles : checkLogChannel(guild, config);
 }
 
 const pending = new Map();

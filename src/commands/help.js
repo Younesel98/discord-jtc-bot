@@ -32,6 +32,10 @@ function slashGuide() {
                 ].join('\n')
             },
             {
+                name: '🔎 Server checks · Administrator',
+                value: '`/diagnose` Privately check the voice lobby, panel permissions, verification roles and staff logs. Join a temporary room to check it too.'
+            },
+            {
                 name: '📣 Announcements · Administrator',
                 value: '`/mssg` Post a message as the bot. Choose a channel and enter your content. Add a title or turn on `designed` for an embed. Typed mentions are silent. To ping @here or @everyone, select `notify` and confirm the private preview within 60 seconds.'
             }

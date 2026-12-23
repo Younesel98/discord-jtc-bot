@@ -26,8 +26,11 @@ Administrators can use `/mssg` to send a plain message or turn on `designed` for
 
 1. Enable the Server Members and Message Content intents for the bot in the Discord Developer Portal. The latter lets the bot read `.v` commands.
 2. Give the bot permission to view the lobby and category, connect, manage channels and permissions, move, mute and deafen members, send messages, embed links, read message history and set voice channel status.
-3. Set `TOKEN` in the hosting panel or use the private file described below. Run `npm ci` and `npm start`. The bot registers its global commands on startup and leaves server-specific commands alone.
+3. Set `TOKEN` in the hosting panel or use the private file described below. Run `npm ci` and `npm start`. The bot checks its global commands on startup and publishes updates only when the definitions change. It leaves server-specific commands alone. Use `npm run deploy` with `CLIENT_ID` to force a global refresh.
 4. Check `/setjointocreate status`. If there is no saved lobby, run `/setjointocreate set` with a voice channel. Use `/setjointocreate reset` to disable the lobby. Existing rooms still clean up when empty.
+5. Run `/diagnose` as the server owner or an administrator. The private report checks lobby access, permissions for new rooms and their panels, the verification role order and staff log access. Join a temporary room first to check its permissions too. The command reads settings and permissions without sending test messages or changing roles.
+
+Menus acknowledge clicks before checking permissions. If a form takes more than one second to authorize, use the private button that appears to open it. The bot checks access again before applying the change.
 
 ## Verification setup
 
@@ -70,7 +73,23 @@ Keep the bot settings in a separate **MySQL 8** database so replacing the bot fo
 
 The bot also accepts `DATABASE_URL` for a MySQL connection string. Use the individual fields for URLs with extra options. For TLS, set `MYSQL_SSL=true` and use the hostname on the server certificate. Set `MYSQL_SSL_CA` to the provider's CA certificate if required. If you see `PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`, use verified TLS or set `MYSQL_SERVER_PUBLIC_KEY` to the server's public key obtained from the provider. Both PEM settings accept escaped newlines.
 
-The database user needs permission to create the `jtc_records` table and read, insert, update and delete rows. On first connection the bot imports any existing local data in a single transaction. Later starts ignore the old file, so a deliberate reset stays reset. If MySQL is unavailable, startup fails with an error. Keep `BOT_STORAGE=mysql` set to catch missing credentials as well.
+The first startup creates `jtc_records` if needed and imports existing local data in one transaction. Later starts ignore the old file, so a deliberate reset stays reset. Temporary MySQL connection failures get three retries after 1, 2 and 4 seconds. Invalid credentials and certificate errors stop startup immediately. Keep `BOT_STORAGE=mysql` set so missing credentials also stop startup.
+
+### Database permissions and backups
+
+Once setup has succeeded, the bot only needs **SELECT, INSERT, UPDATE and DELETE** on `jtc_records`. If FadeHost supports separate accounts, create a dedicated bot account restricted to that table on the private network. Only the setup account needs CREATE on a new database. Change the bot credentials after confirming the table exists. Restart and check `/diagnose` and `/setjointocreate status` before retiring the old credentials.
+
+Keep private backups outside the bot folder. Use provider snapshots if available. To test a logical backup from a trusted machine on the private network, use the MySQL 8 client tools with your provider's verified connection settings. Replace the uppercase placeholders, use a fresh empty restore database and enter passwords at the prompts.
+
+```bash
+umask 077
+mysqldump --host=PRIVATE_HOST --user=BACKUP_USER --password --single-transaction \
+  --no-tablespaces --set-gtid-purged=OFF --skip-add-drop-table --skip-triggers \
+  BOT_DATABASE jtc_records > jtc-backup.sql
+mysql --host=RESTORE_HOST --user=RESTORE_USER --password EMPTY_RESTORE_DATABASE < jtc-backup.sql
+```
+
+Check the exit status of each command. Compare the restored rows and settings against the backup in isolation before relying on it. Keep the import marker with the records. Never start a second bot with the live token to test a restore.
 
 ## Local storage
 
@@ -85,5 +104,7 @@ Set `TOKEN` in the hosting panel or copy `.env.example` to `.env` beside `index.
 The bot checks `TOKEN`, `BOT_TOKEN` and `DISCORD_TOKEN` in that order. Nonempty panel values take priority over the file. Only the separate `npm run deploy` script needs `CLIENT_ID`.
 
 ## Tests
+
+Run `npm run test:mysql` with Docker and Bash for the full suite. It creates a disposable local MySQL 8.4 instance, runs the tests, restores a dump into a second database, compares every row and exercises the bot with a restricted runtime user. It removes the test container on exit.
 
 Run `npm test` for offline tests using a temporary directory. No Discord token is needed. To also test MySQL, set `JTC_TEST_MYSQL_URL` to a fresh, empty local MySQL 8 database whose name starts with `jtc_test`. Set `JTC_TEST_MYSQL_SERVER_PUBLIC_KEY` if required. The test leaves its tables in that disposable database.

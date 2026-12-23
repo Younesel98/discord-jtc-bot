@@ -2,6 +2,7 @@ import {
     ActionRowBuilder, ButtonStyle, MessageFlags, ModalBuilder,
     TextInputBuilder, TextInputStyle, UserSelectMenuBuilder
 } from 'discord.js';
+import { setTimeout as delay } from 'node:timers/promises';
 import { roomAccess, runAction } from './actions.js';
 import { buttons } from './views.js';
 
@@ -56,8 +57,8 @@ const confirmations = new Map([
 ]);
 
 function prompt(interaction, channelId, action) {
-    const reply = (content, row) => interaction.reply({
-        content, components: [row], flags: MessageFlags.Ephemeral
+    const reply = (content, row) => interaction.editReply({
+        content, components: [row], allowedMentions: noPings
     });
     if (forms.has(action)) {
         const [title, label, maxLength] = forms.get(action);
@@ -86,6 +87,31 @@ function prompt(interaction, channelId, action) {
     ]));
 }
 
+// A modal must be the initial Discord response. Give a slow access check
+// a private continuation button instead of letting the interaction expire.
+async function openForm(interaction, channelId, action) {
+    const access = roomAccess(interaction.member, channelId, action);
+    const timer = new AbortController();
+    let result;
+    try {
+        result = await Promise.race([access, delay(1000, null, { signal: timer.signal })]);
+    } finally {
+        timer.abort();
+    }
+    if (result) {
+        if (result.error) return interaction.reply({ content: result.error, flags: MessageFlags.Ephemeral });
+        return prompt(interaction, channelId, action);
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    const { error } = await access;
+    if (error) return interaction.editReply({ content: error });
+    const [title] = forms.get(action);
+    return interaction.editReply({
+        content: 'Your form is ready.',
+        components: [buttons(channelId, [['open-' + action, title, '✏️', ButtonStyle.Primary]])]
+    });
+}
+
 export async function handleVoiceInteraction(interaction) {
     const [, channelId, action] = interaction.customId.split(':');
     const privateReply = content => interaction.reply({ content, flags: MessageFlags.Ephemeral });
@@ -98,9 +124,16 @@ export async function handleVoiceInteraction(interaction) {
     let updatePrompt = false;
     if (interaction.isButton()) {
         if (action === 'cancel') return interaction.update({ content: 'Cancelled.', components: [] });
-        if (forms.has(action) || pickers.has(action) || confirmations.has(action) || action === 'bl' || action === 'cowner') {
+        if (forms.has(action)) return openForm(interaction, channelId, action);
+        if (action.startsWith('open-') && forms.has(action.slice(5))) {
+            if (interaction.member.voice.channelId !== channelId) return privateReply('Join this voice room before using its controls.');
+            // The form holds no private data. runAction rechecks access on submission.
+            return prompt(interaction, channelId, action.slice(5));
+        }
+        if (pickers.has(action) || confirmations.has(action) || action === 'bl' || action === 'cowner') {
+            await interaction.deferReply({ flags: MessageFlags.Ephemeral });
             const { error } = await roomAccess(interaction.member, channelId, action);
-            if (error) return privateReply(error);
+            if (error) return interaction.editReply({ content: error });
             return prompt(interaction, channelId, action);
         }
         if (action.startsWith('confirm-')) {

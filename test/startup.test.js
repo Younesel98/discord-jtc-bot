@@ -27,6 +27,7 @@ test('startup preserves the database and only registers global commands', async 
     t.mock.method(Client.prototype, 'login', async function () { client = this; });
     t.mock.method(REST.prototype, 'request', async ({ fullRoute, method, body }) => {
         requests.push({ fullRoute, method, body });
+        if (method === 'GET') return [];
     });
     await import('../index.js');
     t.after(() => client.destroy());
@@ -40,11 +41,14 @@ test('startup preserves the database and only registers global commands', async 
     await client.listeners(Events.ClientReady)[0]();
 
     assert.equal(fetchGuilds.mock.callCount(), 0);
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 2);
+    const check = requests.shift();
+    assert.equal(check.method, 'GET');
+    assert.equal(check.fullRoute, Routes.applicationCommands(appId));
     assert.equal(requests[0].method, 'PUT');
     assert.equal(requests[0].fullRoute, Routes.applicationCommands(appId));
     assert.deepEqual(requests[0].body.map(cmd => cmd.name).sort(),
-        ['help', 'mssg', 'setjointocreate', 'setverification', 'verify', 'verifygirl']);
+        ['diagnose', 'help', 'mssg', 'setjointocreate', 'setverification', 'verify', 'verifygirl']);
     const setup = requests[0].body.find(cmd => cmd.name === 'setjointocreate');
     assert.deepEqual(setup.options.map(option => option.name).sort(), ['reset', 'set', 'status']);
     await t.test('private help covers every registered command and routes topic buttons', async () => {
@@ -73,4 +77,32 @@ test('startup preserves the database and only registers global commands', async 
         assert.deepEqual(message.embeds[0], first);
     });
     assert.equal(readFileSync(path, 'utf8'), before);
+});
+
+test('command sync ignores Discord defaults, detects edited options and supports explicit deployment', async () => {
+    const { loadCommands, publishCommands } = await import('../src/utils/commands.js');
+    const commands = await loadCommands();
+    const published = JSON.parse(JSON.stringify(commands.map(command => command.data.toJSON()))).reverse();
+    for (const command of published) {
+        command.id = '123456789000000000';
+        command.version = '123456789000000001';
+        command.contexts ??= [2, 0, 1];
+        command.default_member_permissions ??= null;
+        command.nsfw = false;
+        for (const option of command.options ?? []) {
+            if (!option.required) delete option.required;
+            if (!option.options?.length) delete option.options;
+        }
+    }
+    const writes = [];
+    const rest = { get: async () => published, put: async (_, { body }) => writes.push(body) };
+    assert.equal(await publishCommands(rest, '123', commands), false);
+    assert.equal(writes.length, 0);
+    assert.equal(await publishCommands(rest, '123', commands, { force: true }), true);
+    published.find(item => item.name === 'mssg').options[1].max_length = 2000;
+    assert.equal(await publishCommands(rest, '123', commands), true);
+    assert.equal(writes.length, 2);
+    rest.get = async () => { throw new Error('Discord offline'); };
+    await assert.rejects(publishCommands(rest, '123', commands), /offline/);
+    assert.equal(writes.length, 2);
 });

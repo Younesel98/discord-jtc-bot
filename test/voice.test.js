@@ -568,3 +568,41 @@ test('a role grant left open by Discord prevents a lock confirmation and a posit
     const info = await interact(owner, 'info');
     assert.equal(info.embeds[0].fields.find(field => field.name === 'Locked').value, 'No');
 });
+
+test('menus acknowledge privately before querying access and slow forms recheck on submission', async t => {
+    const { owner, guest, guild, channel } = await fixture(t);
+    const original = db.getRoom.bind(db);
+    let acknowledged = false;
+    const replies = [];
+    const button = action => handleVoiceInteraction({
+        guild, member: owner, channelId: roomId, customId: `vc:${roomId}:${action}`,
+        isButton: () => true,
+        deferReply: async ({ flags }) => { acknowledged = flags === MessageFlags.Ephemeral; },
+        editReply: async payload => replies.push(payload)
+    });
+    const lookup = t.mock.method(db, 'getRoom', async (...args) => {
+        assert.ok(acknowledged);
+        return original(...args);
+    });
+    for (const action of ['cowner', 'permit', 'reset']) {
+        acknowledged = false;
+        await button(action);
+        assert.ok(replies.at(-1).components.length);
+    }
+    const gate = Promise.withResolvers();
+    lookup.mock.mockImplementationOnce(async () => gate.promise);
+    acknowledged = false;
+    const start = performance.now();
+    const request = button('name');
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.ok(acknowledged);
+    assert.ok(performance.now() - start < 3000);
+    gate.resolve(await original(server, roomId));
+    await request;
+    lookup.mock.restore();
+    assert.equal(replies.at(-1).components[0].toJSON().components[0].custom_id, `vc:${roomId}:open-name`);
+    assert.ok((await interact(owner, 'open-name')).modal);
+    await text(owner, '.v transfer ' + guest.id);
+    assert.match((await interact(owner, 'name', 'modal', 'Stale')).content, /Only the owner/);
+    assert.notEqual(channel.name, 'Stale');
+});

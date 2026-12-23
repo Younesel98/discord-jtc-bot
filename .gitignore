@@ -4,3 +4,5 @@ node_modules/
 !.env.example
 database.json
 database.json.tmp
+*.sql
+*.sql.gz

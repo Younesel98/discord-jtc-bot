@@ -139,6 +139,8 @@ test('MySQL 8 imports once and preserves lobbies and rooms across clean deployme
     });
     assert.equal(await third.getRoom(guildId, room), null);
     assert.equal(await command(third, 'status'), `Lobby **<#${lobby.id}>**`);
+    // Include an active room in the subsequent dump and restore check.
+    await third.registerRoom(guildId, room, owner);
     await third.close();
 });
 
@@ -201,4 +203,26 @@ test('a member arriving during recovery prevents deletion of their room', async 
     assert.equal(deleted, false);
     assert.ok(await db.getRoom(guildId, room));
     await db.close();
+});
+
+test('startup retries temporary failures with bounded backoff and stops on permanent failures', async t => {
+    const { retryStartup } = await import('../src/utils/mysqlStore.js');
+    const logs = [];
+    t.mock.method(console, 'warn', message => logs.push(message));
+    const waits = [];
+    const wait = async ms => waits.push(ms);
+    const fail = code => { throw Object.assign(new Error('private-credential'), { code }); };
+    let attempts = 0;
+    const ready = await retryStartup(async () => ++attempts < 3 ? fail('ECONNREFUSED') : true, wait);
+    assert.equal(ready, true);
+    assert.deepEqual(waits, [1000, 2000]);
+    waits.length = 0;
+    await assert.rejects(retryStartup(() => fail('ETIMEDOUT'), wait), { code: 'ETIMEDOUT' });
+    assert.deepEqual(waits, [1000, 2000, 4000]);
+    waits.length = 0;
+    for (const code of ['ER_ACCESS_DENIED_ERROR', 'HANDSHAKE_SSL_ERROR', 'PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED']) {
+        await assert.rejects(retryStartup(() => fail(code), wait), { code });
+    }
+    assert.deepEqual(waits, []);
+    assert.doesNotMatch(logs.join(' '), /private-credential/);
 });
