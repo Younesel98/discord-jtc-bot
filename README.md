@@ -25,7 +25,7 @@ Join the configured lobby to create a voice room. Open the new room's chat for t
 
 ## Verification setup
 
-Each server owner runs `/setverification set` in Discord, including on servers that previously used fixed role IDs. Choose the roles and channel using the Discord pickers.
+The server owner or a member with **Administrator** permission can run `/setverification set` in Discord, including on servers that previously used fixed role IDs. Choose the roles and channel using the Discord pickers.
 
 | Option | Purpose |
 | --- | --- |
@@ -36,9 +36,9 @@ Each server owner runs `/setverification set` in Discord, including on servers t
 
 Give the bot **Manage Roles** and put its role above the selected roles. Choose distinct roles without Administrator permission. In the staff channel, allow **View Channel**, **Send Messages** and **Embed Links**. Restrict channel visibility to the staff who should see the logs.
 
-- `/setverification status` privately shows this server's selections and any permission problems.
+- Owners and administrators can use `/setverification status` to privately review the selections and any permission problems.
 - Run `/setverification set` again to replace the settings. Include all roles you want to keep. Omitting an optional role clears that selection.
-- `/setverification reset` disables verification for this server. Existing member roles and voice settings stay unchanged.
+- Only the server owner can use `/setverification reset` to disable verification. Existing member roles and voice settings stay unchanged.
 
 Staff with **Manage Roles** can use `/verify` and `/verifygirl` with a mention or member ID. Their highest role must be above the roles they change. The bot checks the role change before announcing success. It sends a welcome DM only when it adds the verified role. Each log identifies the staff member, verified member and role changes.
 

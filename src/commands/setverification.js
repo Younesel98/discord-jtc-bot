@@ -1,4 +1,4 @@
-import { ChannelType, InteractionContextType, MessageFlags, SlashCommandBuilder } from 'discord.js';
+import { ChannelType, InteractionContextType, MessageFlags, PermissionFlagsBits, SlashCommandBuilder } from 'discord.js';
 import { checkVerification } from '../utils/verification.js';
 
 function summary(config) {
@@ -14,9 +14,9 @@ function summary(config) {
 export default {
     data: new SlashCommandBuilder()
         .setName('setverification')
-        .setDescription('Configure verification for this server (server owner only)')
+        .setDescription('Configure verification for this server (owner or administrator)')
         .setContexts(InteractionContextType.Guild)
-        .setDefaultMemberPermissions(0n)
+        .setDefaultMemberPermissions(PermissionFlagsBits.Administrator)
         .addSubcommand(sub => sub.setName('set')
             .setDescription('Replace verification settings. Omitted optional roles will be cleared.')
             .addRoleOption(option => option.setName('verified').setRequired(true)
@@ -29,16 +29,19 @@ export default {
             .addRoleOption(option => option.setName('girl')
                 .setDescription('Extra role to give with /verifygirl')))
         .addSubcommand(sub => sub.setName('status').setDescription('Check this server’s roles and log channel'))
-        .addSubcommand(sub => sub.setName('reset').setDescription('Disable verification without changing member roles')),
+        .addSubcommand(sub => sub.setName('reset').setDescription('Disable verification without changing member roles (server owner only)')),
 
     async execute(interaction) {
         const { guild, user, options } = interaction;
-        if (!guild || guild.ownerId !== user.id) {
-            return interaction.reply({ content: 'Only the server owner can configure verification.', flags: MessageFlags.Ephemeral });
+        if (!guild || (guild.ownerId !== user.id && !interaction.memberPermissions?.has(PermissionFlagsBits.Administrator))) {
+            return interaction.reply({ content: 'Only the server owner or an administrator can configure verification.', flags: MessageFlags.Ephemeral });
+        }
+        const sub = options.getSubcommand();
+        if (sub === 'reset' && guild.ownerId !== user.id) {
+            return interaction.reply({ content: 'Only the server owner can reset verification.', flags: MessageFlags.Ephemeral });
         }
         await interaction.deferReply({ flags: MessageFlags.Ephemeral });
         const db = guild.client.database;
-        const sub = options.getSubcommand();
         if (sub === 'reset') {
             await db.removeVerification(guild.id);
             return interaction.editReply('Verification disabled for this server. Existing member roles are unchanged.');

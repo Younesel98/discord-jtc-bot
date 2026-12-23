@@ -40,15 +40,15 @@ export async function verifyMember(interaction, { addGirlRole = false } = {}) {
     }
     const config = await guild.client.database.getVerification(guild.id);
     if (!config?.verified) {
-        return interaction.editReply('Ask the server owner to configure verification with `/setverification set`.');
+        return interaction.editReply('Ask the server owner or an administrator to configure verification with `/setverification set`.');
     }
     const { verified, unverified, girl } = config;
     if (addGirlRole && !girl) {
-        return interaction.editReply('Ask the server owner to set the girl role with `/setverification set`.');
+        return interaction.editReply('Ask the server owner or an administrator to set the girl role with `/setverification set`.');
     }
     const active = addGirlRole ? config : { ...config, girl: null };
     const { logChannel, error } = checkVerification(guild, active);
-    if (error) return interaction.editReply(`${error} Ask the server owner to check \`/setverification status\`.`);
+    if (error) return interaction.editReply(`${error} Ask the server owner or an administrator to check \`/setverification status\`.`);
 
     const member = await guild.members.fetch({ user: id, force: true }).catch(() => null);
     if (!member) return interaction.editReply('I could not find this member on the server.');

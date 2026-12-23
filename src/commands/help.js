@@ -16,11 +16,11 @@ function slashGuide() {
                 ].join('\n')
             },
             {
-                name: '⚙️ Verification setup · Server owner',
+                name: '⚙️ Verification setup · Server owner or administrator',
                 value: [
                     '`/setverification set` Choose the verified role and staff log channel. This replaces the previous setup, so reselect any optional unverified and girl roles you want to keep.',
                     '`/setverification status` Review the roles, log channel and permission issues.',
-                    '`/setverification reset` Disable verification. Members keep their current roles.'
+                    '`/setverification reset` Only the server owner can disable verification. Members keep their current roles.'
                 ].join('\n')
             },
             {

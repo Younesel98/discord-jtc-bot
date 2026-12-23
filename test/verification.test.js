@@ -176,7 +176,23 @@ test('two servers keep separate verification roles and logs after restart, indep
     await reboot.close();
 });
 
-test('only the owner can configure, inspect or reset settings and invalid choices preserve the previous setup', async t => {
+test('administrators can set and review verification but only the owner can disable it', async t => {
+    const { db } = await localDatabase(t);
+    const { guild, configure, interaction } = fixture(t, []);
+    guild.client.database = db;
+    assert.equal(setup.data.toJSON().default_member_permissions, String(Flags.Administrator));
+    interaction.memberPermissions = new PermissionsBitField(Flags.Administrator);
+    assert.match(await configure('set', config, user.id), /settings saved/);
+    assert.match(await configure('status', config, user.id), new RegExp(config.logChannel));
+    const updated = { ...config, girl: null };
+    await configure('set', updated, user.id);
+    assert.match(await configure('reset', config, user.id), /Only the server owner can reset/);
+    assert.deepEqual(await db.getVerification(server), updated);
+    await configure('reset');
+    assert.equal(await db.getVerification(server), null);
+});
+
+test('Manage Roles alone cannot change or inspect verification and invalid choices preserve the previous setup', async t => {
     const { db } = await localDatabase(t);
     const { guild, configure } = fixture(t, []);
     guild.client.database = db;
